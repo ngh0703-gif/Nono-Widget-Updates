@@ -352,8 +352,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.2.0'
-$script:AppVersion='1.2.0'
+Trace 'START 1.2.1'
+$script:AppVersion='1.2.1'
 
 function Default-Settings {
     [pscustomobject]@{
@@ -415,7 +415,7 @@ function Default-Settings {
         HistoryBoardY = -1
         HistoryBoardSplitPercent = 37
         TrayTickerRightMargin = 170
-        UpdateManifestUrl = ''
+        UpdateManifestUrl = 'https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json'
         AutoUpdateCheck = $false
         UpdateCheckHours = 24
     }
@@ -5799,7 +5799,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.2.0 진단
+노노 위젯 v1.2.1 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
