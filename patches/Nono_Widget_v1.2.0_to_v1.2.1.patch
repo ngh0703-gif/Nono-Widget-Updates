@@ -1,0 +1,71 @@
+diff --git a/NonoWidget.ps1 b/NonoWidget.ps1
+--- a/NonoWidget.ps1
++++ b/NonoWidget.ps1
+@@ -352,8 +352,8 @@
+     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
+ }
+ 
+-Trace 'START 1.2.0'
+-$script:AppVersion='1.2.0'
++Trace 'START 1.2.1'
++$script:AppVersion='1.2.1'
+ 
+ function Default-Settings {
+     [pscustomobject]@{
+@@ -415,7 +415,7 @@
+         HistoryBoardY = -1
+         HistoryBoardSplitPercent = 37
+         TrayTickerRightMargin = 170
+-        UpdateManifestUrl = ''
++        UpdateManifestUrl = 'https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json'
+         AutoUpdateCheck = $false
+         UpdateCheckHours = 24
+     }
+@@ -5799,7 +5799,7 @@
+             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
+             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
+             $box.Text=@" 
+-노노 위젯 v1.2.0 진단
++노노 위젯 v1.2.1 진단
+ 
+ 연결
+ - WebView2 준비: $($script:WebView2Ready)
+diff --git a/install.ps1 b/install.ps1
+--- a/install.ps1
++++ b/install.ps1
+@@ -32,7 +32,7 @@
+ }
+ 
+ try {
+-    Log 'install start 1.2.0 status-candidates-updater'
++    Log 'install start 1.2.1 status-candidates-updater'
+@@ -105,7 +105,7 @@
+-    # v1.2.0: create a user-data backup before overwriting the installed core.
++    # v1.2.1: create a user-data backup before overwriting the installed core.
+@@ -258,16 +258,16 @@
+-    Log 'install completed 1.2.0'
++    Log 'install completed 1.2.1'
+     [System.Windows.Forms.MessageBox]::Show(
+-        "노노 위젯 v1.2.0 설치 완료.`r`n`r`n" +
++        "노노 위젯 v1.2.1 설치 완료.`r`n`r`n" +
+@@
+-        '노노 위젯 v1.2.0'
++        '노노 위젯 v1.2.1'
+diff --git a/tests/test_ticker_contract.py b/tests/test_ticker_contract.py
+--- a/tests/test_ticker_contract.py
++++ b/tests/test_ticker_contract.py
+@@ -312,7 +312,7 @@
+-        self.assertIn("Trace 'START 1.2.0'", SOURCE)
++        self.assertIn("Trace 'START 1.2.1'", SOURCE)
+@@ -368,8 +368,9 @@
+-        for token in ("$script:AppVersion='1.2.0'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
++        for token in ("$script:AppVersion='1.2.1'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+             self.assertIn(token, SOURCE)
++        self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
+         self.assertIn("UpdateManifestUrl", SOURCE)
+diff --git a/README_KO.txt b/README_KO.txt
+--- a/README_KO.txt
++++ b/README_KO.txt
+@@ -1,4 +1,4 @@
+-노노 위젯 v1.2.0 — 상태판/후보관리/자동업데이트 기반
++노노 위젯 v1.2.1 — 상태판/후보관리/자동업데이트 기반
