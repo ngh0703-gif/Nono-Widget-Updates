@@ -6,6 +6,7 @@ on:
       - 'bootstrap/Nono_Widget_*_FULL.zip'
       - 'Nono_Widget_*_FULL.zip'
       - 'patches/*.patch'
+      - 'src/**'
       - '.github/workflows/nono-update.yml'
   workflow_dispatch:
 
@@ -67,6 +68,12 @@ jobs:
 
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "PACKAGE=Nono_Widget_v${VERSION}_FULL.zip" >> "$GITHUB_ENV"
+
+      - name: Run contract tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 src/tests/test_ticker_contract.py
 
       - name: Commit updated source tree
         shell: bash

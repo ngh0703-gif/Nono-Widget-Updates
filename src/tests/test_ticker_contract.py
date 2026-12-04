@@ -312,7 +312,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.2.1'", SOURCE)
+        self.assertIn("Trace 'START 1.2.2'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -367,8 +367,19 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("Set-HistoryTickerWholeExcluded", SOURCE)
         self.assertIn("$grid.EndEdit()", SOURCE)
 
+    def test_release_version_matches_windows_preflight_contract(self):
+        app = re.search(r"\\$script:AppVersion='([^']+)'", SOURCE)
+        self.assertIsNotNone(app)
+        version = app.group(1)
+        trace = re.search(r"Trace 'START ([0-9\\.]+)'", WINDOWS_TEST)
+        self.assertIsNotNone(trace)
+        self.assertEqual(version, trace.group(1).replace("\\.", "."))
+        winver = re.search(r"AppVersion=''([0-9\\.]+)''", WINDOWS_TEST)
+        self.assertIsNotNone(winver)
+        self.assertEqual(version, winver.group(1).replace("\\.", "."))
+
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.2.1'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.2.2'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)
