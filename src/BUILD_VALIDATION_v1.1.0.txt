@@ -1,0 +1,7 @@
+Nono Widget v1.1.0 validation
+- Python contract tests: 37/37 PASS
+- Shared HTML speed: 12/20/28 px/s, main-mini delta 0.00%
+- Placement-only spacing: 18px PASS
+- v1.1 convenience tools contract present
+- Installer pre-overwrite user-data backup present
+- Windows parser/runtime self-test remains mandatory at install time

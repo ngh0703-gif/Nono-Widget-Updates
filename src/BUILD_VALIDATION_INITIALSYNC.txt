@@ -1,0 +1,18 @@
+﻿Nono Widget v0.3.1.2 initial-sync fix
+
+Root cause addressed:
+- NavigationCompleted can fire before ChatGPT's dynamically-rendered
+  conversation DOM is ready.
+- v0.3.1.x attempted only one immediate baseline read.
+- Connection status could therefore be healthy while the main panel
+  remained on "아직 동기화된 노노 답변이 없습니다."
+
+Fix:
+1. Read cached webview2_latest.txt immediately into main panel.
+2. Migrate v0.3.0 test latest.txt on first integrated install.
+3. After WebView2 connects, retry latest-answer extraction once per second
+   for up to 18 attempts.
+4. Stop retry immediately when manual/observer extraction succeeds.
+5. Cache/baseline synchronization never triggers startup notifications.
+
+New-answer MutationObserver behavior remains unchanged.

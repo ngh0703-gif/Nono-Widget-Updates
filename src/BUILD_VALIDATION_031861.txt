@@ -1,0 +1,6 @@
+﻿v0.3.18.6.1 HOTFIX
+- History open timer is strictly one-shot.
+- Tick stops/disables/disposes sender before Show-HistoryBoard.
+- No delayed event relies on local $timer lifetime.
+- Pending history path cleared before and after modal board.
+- Extra clicks ignored while queued/busy.

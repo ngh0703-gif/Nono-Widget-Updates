@@ -1,0 +1,17 @@
+﻿Nono Widget v0.3.18.6.3
+Performance / flicker contract:
+- WM_ERASEBKGND suppressed in NonoTickerPanel.
+- OptimizedDoubleBuffer + Opaque + AllPaintingInWmPaint.
+- Mini text prerendered into 32bppPArgb bitmaps when item/settings change.
+- Per-frame paint only clears the offscreen frame and draws cached images.
+- Animation target 16ms; movement is elapsed-time based.
+- Main ScrollLeft uses translate3d instead of left updates.
+- Z-order timer reduced to 800ms and never changes Visible.
+
+Settings parity:
+- floating/taskbar uses the exact same FontName, TickerFontSize, TickerBold,
+  TickerEffect, TickerSpeed, TickerRepeatCount, TickerOrderMode.
+
+Parts:
+- ticker supports up to 7 parts per regular briefing.
+- raw fallback recovers parts 5~7 when compact stored summary has only four.

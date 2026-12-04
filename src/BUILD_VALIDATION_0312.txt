@@ -1,0 +1,21 @@
+﻿Nono Widget v0.3.12
+
+Ticker data is local-only and based on history/*.json.
+Regular briefing entries are filtered by '정기브리핑'.
+Modes:
+- Today: all regular briefings captured today.
+- Recent: latest N regular briefings, N 1..20.
+Every stored summary line becomes one ticker item with a pointer to its source JSON.
+Ticker click opens Show-HistoryBoard(sourcePath), selecting the exact briefing.
+
+Effects:
+- ScrollLeft: right-to-left news ticker
+- SlideDown: top-to-bottom scoreboard-style slide
+- Fade: short fade transition
+
+Placement: Top or Bottom.
+Rotation interval: 2..60 seconds.
+Default: Recent 6, Top, ScrollLeft, 6 seconds.
+
+Header icon is stabilized to a 30x30 bitmap inside an accent frame.
+Existing WebView2 login, countdown, themes, history board and hard exit remain.

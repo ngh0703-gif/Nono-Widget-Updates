@@ -1,0 +1,19 @@
+﻿Nono Widget v0.3.4
+
+Main panel:
+- Keeps the proven 4-row summary array.
+- Adds a visible "자세히 보기" separator below it.
+- Renders the remaining full answer below the summary.
+- Main body is vertically scrollable.
+- Supports simple title / paragraph / bullet / quote / code styling.
+
+Observer:
+- v0.3.3.1 log proved target navigation was matched but synchronous
+  ExecuteScriptAsync(observer) timed out at 15 seconds.
+- v0.3.4 schedules observer injection 350ms after NavigationCompleted
+  and dispatches ExecuteScriptAsync without blocking on its Task.
+- Existing baseline retry still performs the initial live read.
+- Observer live messages continue to update new answers automatically.
+
+Existing login/profile, summary cache, keyword filter, sounds, tray and
+notification behavior are preserved.

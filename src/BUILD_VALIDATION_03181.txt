@@ -1,0 +1,17 @@
+Nono Widget v0.3.18.1
+
+PASS: explicit U+25 markers ▶ ▸ ● ■ ◆ each split into 4 parts
+PASS: 2 briefing fixtures -> 8 independent ticker parts
+PASS: sequential order wraps across all 8 parts
+PASS: random mode prevents immediate repeat
+PASS: shared current item carries Text/HistoryPath/BriefingId/PartIndex
+PASS: main/native ticker clicks use one history opener
+PASS: canonical case-insensitive path selection in history board
+PASS: recovery checks oldest DOM signature and real scroll progress
+PASS: recovery no longer labels fixed 100-scroll limit as history end
+PASS: embedded recovery JavaScript node --check
+PASS: Python contract tests 8/8
+PASS: lexical delimiter/encoding scan
+
+WINDOWS UI RUNTIME: not available in the Linux build environment.
+Installer performs Windows PowerShell 5.1 AST + ticker runtime self-test before overwrite.

@@ -1,0 +1,21 @@
+Nono Widget v0.3.18.8 regression repair
+
+PASS in current build environment
+- Python contract tests: 19/19
+- Shared production ticker JS parity: 12/20/28 px/s, 0.00% delta
+- WebView extractor JS syntax: PASS
+- WebView observer JS syntax: PASS
+- PowerShell lexical balance: PASS
+- Stable history binding flow restored
+- Real WinForms 17 stored / 13 DataGridView rows test added to Windows preflight
+- Floating HTML empty-document retry and move/resize persistence added
+- Message-ID event dedupe and 15-second observer watchdog added
+- Existing history/settings formats preserved
+
+NOT EXECUTED IN THIS LINUX ENVIRONMENT
+- Native Windows UI rendering and input
+- Explorer taskbar hidden-icons popup cycle
+- Real ChatGPT WebView2 incoming-message test
+
+The installer runs Windows PowerShell 5.1 parser and TEST_TICKER_WINDOWS.ps1
+before stopping or overwriting the installed version.

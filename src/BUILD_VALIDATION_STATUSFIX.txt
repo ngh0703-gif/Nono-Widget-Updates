@@ -1,0 +1,14 @@
+﻿Nono Widget v0.3.1.1 status-label fix
+
+Fixed:
+- Responsive layout no longer rewrites any connected state to "Chrome 연결됨".
+- Status text now derives from the real active source:
+  * WebView2Connected -> WebView2 연결됨
+  * WebView2AuthRequired -> WebView2 로그인 필요
+  * WebView2Ready -> WebView2 연결 중
+  * WebView2 unavailable + live legacy connection -> Chrome 백업 연결됨
+  * otherwise -> 연결 대기
+
+No functional WebView2 bridge logic was changed.
+The v0.3.1 login/profile migration, auto-detection, keyword filtering,
+notification, sound, tray and settings logic are preserved.

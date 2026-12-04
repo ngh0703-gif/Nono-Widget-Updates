@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<style>
+body{font-family:Arial,sans-serif;width:290px;padding:14px;background:#1d2028;color:#fff}
+button{width:100%;margin:5px 0;padding:9px;border:0;border-radius:8px;background:#4b58e5;color:white;cursor:pointer}
+label{display:block;margin:9px 0}
+.small{font-size:12px;color:#aeb5c2;line-height:1.45}
+#status{white-space:pre-wrap;font-size:12px;color:#aaa;margin-top:8px}
+</style>
+</head>
+<body>
+<b>노노 상태판 연결 v0.3.7</b>
+<label><input id="auto" type="checkbox"> 최신 노노 답변 전체 자동 동기화</label>
+<div class="small">노노가 90분 브리핑처럼 먼저 말한 답변도 최신 답변이면 그대로 위젯에 표시합니다.</div>
+<button id="set">현재 탭을 노노로 지정</button>
+<button id="sync">현재 최신 답변 즉시 동기화</button>
+<button id="test">Windows 연결 테스트</button>
+<button id="open">노노 열기</button>
+<div id="status"></div>
+<script src="popup.js"></script>
+</body>
+</html>

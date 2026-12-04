@@ -1,0 +1,8 @@
+﻿Nono Widget v0.3.2 structured display
+
+- WebView2 bridge/login/profile code preserved.
+- New structured DOM serializer uses h1-h6 / p / li / pre / blockquote.
+- Main panel renders first 4 non-empty logical lines only.
+- Detail popup uses structured HTML renderer.
+- Streaming debounce remains 1.8 seconds.
+- Keyword filtering and notifications preserved.

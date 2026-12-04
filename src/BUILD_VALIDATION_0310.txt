@@ -1,0 +1,25 @@
+﻿Nono Widget v0.3.10
+
+The login path no longer uses the launcher/restart chain.
+
+Main widget behavior:
+- stays alive while login helper is running
+- directly starts NonoWebView2Login.ps1
+- helper failure cannot restart/mask itself with the normal internal browser
+- timer monitors helper process and apply flag
+- profile promotion happens only when helper fully exited and apply flag exists
+
+Login helper behavior:
+- derived from the proven v0.3.0 NonoWebView2Test.ps1 source
+- CreateAsync(null, WebView2LoginProfile)
+- EnsureCoreWebView2Async
+- no NewWindowRequested handler
+- starts at https://chatgpt.com/
+- apply flag is written only after Application.Run returns and WebView2 is disposed
+
+Profile promotion:
+- shutdown current main WebView2
+- backup existing WebView2Profile
+- move WebView2LoginProfile -> WebView2Profile with retry
+- reinitialize main WebView2 in the same widget process
+- no main-widget relaunch loop

@@ -1,0 +1,5 @@
+﻿Nono Widget v0.3.18.6.6
+- History board hides non-briefing records.
+- History board hides whole-briefing ticker exclusions.
+- Partial part exclusions remain visible.
+- History board therefore mirrors the active regular-briefing set.

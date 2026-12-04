@@ -1,0 +1,21 @@
+﻿Nono Widget v0.3.2.1
+
+Fixes the one-line compact-summary regression seen in v0.3.2.
+
+Main panel:
+- Cuts compact content at "자세히 보기"
+- Removes leaked Korean ChatGPT timestamp prefix
+- If ChatGPT flattens the four summary rows into one DOM paragraph,
+  forcibly splits common row-leading emoji such as 🎮 📈 ▶ 🔥 ⚽ 🐶
+- Shows at most four rows
+- Defensive truncation prevents a single giant paragraph from flooding the panel
+
+WebView extraction:
+- Recursive DOM walker now respects div / p / section / headings / li / br /
+  blockquote / pre boundaries instead of relying only on p/li/h queries
+- Same extraction logic is used by manual read and MutationObserver
+- Existing 1.8 second stable-answer debounce remains intact
+
+Detail popup:
+- "자세히 보기" gets an explicit visual separator
+- Existing structured rendering is preserved

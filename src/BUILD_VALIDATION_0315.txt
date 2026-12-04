@@ -1,0 +1,27 @@
+﻿Nono Widget v0.3.15
+
+History board
+- compact manual header layout
+- saved width / height / splitter percentage
+- default split 37% list / 63% preview
+- splitter state persists through Save-Settings
+
+Recovery
+- regex regular briefing detection allows whitespace
+- disconnects live observer before scrolling history
+- stronger scroll-container discovery
+- 1700ms cadence, 12 stable rounds, max 80 scrolls
+- manual "지금 복구 실행" control
+- recovered records use kind=regular-briefing
+
+Ticker history detection
+- one Get-BriefingTickerItems definition only
+- kind/source/title/raw/summary compatibility matching
+- four-summary-line legacy fallback when no exact record matches
+
+Mini/taskbar ticker
+- right taskbar alignment default with 190px tray/clock reserve
+- left/center/right/custom alignment
+- custom drag is persisted
+- bottom-right resize grip via HTBOTTOMRIGHT
+- second render 300ms after show to avoid an empty WebBrowser handle

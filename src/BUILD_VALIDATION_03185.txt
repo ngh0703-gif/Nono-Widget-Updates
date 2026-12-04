@@ -1,0 +1,8 @@
+﻿Nono Widget v0.3.18.5
+- Unsupported WebBrowser.UseWaitCursor removed.
+- History preview only uses supported Cursor/Form.UseWaitCursor controls.
+- Mini ticker text is drawn directly in Panel.Paint via TextRenderer.DrawText.
+- Mini ticker no longer depends on Label visibility/layout.
+- Dedicated NonoTickerForm is no-activate/tool-window/topmost.
+- Reorder watchdog removed to prevent visible disappear/reappear.
+- Main marquee gap = 20px.

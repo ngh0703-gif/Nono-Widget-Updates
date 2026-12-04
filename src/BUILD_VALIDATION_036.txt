@@ -1,0 +1,26 @@
+﻿Nono Widget v0.3.6 — validation
+
+Office browser mode
+- Full Chrome/Edge profile for PCs where Google OAuth leaves WebView2.
+- Dedicated profile: %LOCALAPPDATA%\NonoWidget\BrowserBridgeProfile
+- Local-only DevTools port: 127.0.0.1:27184
+- Chrome extension is not required.
+- Google login is completed in a normal full browser.
+- After login, the widget navigates that authenticated browser to the saved Nono URL.
+- First successful read is a silent baseline; subsequent new answers behave normally.
+- On later launches the dedicated browser starts minimized after first successful setup.
+
+History board
+- New live messages matching 정기브리핑 or configured alert keywords are archived.
+- SHA-256 duplicate prevention.
+- Up to 500 local JSON entries.
+- Main footer: 모아보기 button.
+- Tray: 브리핑 모아보기 menu.
+- Board: date/time/title list, search, refresh, delete, storage-folder button.
+- Preview keeps 4-line summary, full text, bold/italic and clickable source links.
+- Storage: %LOCALAPPDATA%\NonoWidget\history
+
+Compatibility
+- Existing WebView2 mode remains default.
+- BrowserBridgeEnabled is per-PC in settings.json.
+- Existing popup, sound, keyword filter, links, rich text, tray and resize functions retained.

@@ -1,0 +1,6 @@
+v0.3.18.12
+- Python contract: 30/30 PASS
+- Shared production HTML engine: 12/20/28px/s parity 0.00% PASS
+- Tray-only notification state contract present
+- Floating vertical center / hover pause / 620x38 reset contract present
+- Windows PowerShell 5.1 parser and WinForms runtime self-test remain install-time gates

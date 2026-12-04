@@ -1,0 +1,8 @@
+﻿Nono Widget v0.3.17
+- TickerOrderMode: Sequential / Random.
+- Random avoids immediate repetition.
+- Main HTML ticker uses pending next index selected by common chooser.
+- Mini/taskbar ticker no longer uses WebBrowser.
+- Native mini stage uses two WinForms labels and a 25ms animation timer.
+- ScrollLeft, SlideDown and Fade are implemented natively.
+- Mini text click opens exact history item.

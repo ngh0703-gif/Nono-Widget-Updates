@@ -1,0 +1,9 @@
+﻿Nono Widget v0.3.18.6
+- No WebBrowser.Cursor or WebBrowser.UseWaitCursor calls.
+- History/detail WebBrowser hidden while DocumentText is loading.
+- History modal open queued 60ms outside WebBrowser.Navigating callback.
+- Mini/taskbar ticker mirrors main settings:
+  ScrollLeft / SlideDown / Fade, font size, bold, symbols, speed, repeat, sequential/random.
+- ScrollLeft keeps next part 20px behind current part.
+- Mini click selects the actually visible current/next history path.
+- Hidden-icons handling never changes Visible; only z-order via SetWindowPos.

@@ -1,0 +1,8 @@
+Nono Widget v1.2.0
+Python contract: 40/40 PASS
+Shared HTML speed: 12/20/28 px/s, main-mini delta 0.00%
+Placement spacing: 18px PASS
+Status-board/ticker independence: contract PASS
+Interactive ticker pool manager: contract PASS
+Updater framework: contract PASS
+Windows UI runtime: requires target Windows validation

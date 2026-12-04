@@ -1,0 +1,6 @@
+Nono Widget v1.0.0 validation
+- Python contract: 35/35 PASS
+- Shared HTML engine: 12/20/28 px/s parity PASS (0.00% delta)
+- Placement-only spacing: 18.00px PASS
+- Cumulative overlap nudge removed
+- User-facing installer/runtime version markers updated to 1.0.0

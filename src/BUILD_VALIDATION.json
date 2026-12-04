@@ -1,0 +1,26 @@
+{
+  "version": "0.3.1",
+  "base": "v0.2.16.1 syntax-fixed stable widget",
+  "webview_proof": "v0.3.0 WebView2 test was verified by user: login persisted and new answers auto-updated",
+  "architecture": "single widget process + embedded hidden WebView2; Chrome extension/server retained as backup only",
+  "final_checks": {
+    "powershell_delimiter_balance": "OK for NonoWidget/install/RunWidget/NonoServer/RegisterToast",
+    "webview_extract_js_node_check": "OK",
+    "webview_observer_js_node_check": "OK",
+    "broken_settings_quote_pattern_absent": true,
+    "zip_integrity": "checked after packaging",
+    "windows_parser": "installer runs official System.Management.Automation Parser.ParseFile BEFORE touching existing install"
+  },
+  "behavior": [
+    "persistent WebView2 profile and v0.3.0 test profile migration",
+    "saved Nono URL only is monitored",
+    "other ChatGPT conversations are not treated as Nono",
+    "external links open outside dedicated internal browser",
+    "when internal browser is hidden it returns to saved Nono URL",
+    "startup current answer becomes baseline without notification",
+    "1.8 second stable debounce to avoid repeated alerts while streaming",
+    "existing keyword filter, sounds, detail popup, tray, settings and autostart preserved",
+    "Chrome status.json is used only when WebView2 initialization is unavailable"
+  ],
+  "limitation": "This Linux environment cannot execute Windows WebView2 GUI; runtime integration must be confirmed on the user PC."
+}

@@ -1,0 +1,29 @@
+﻿Nono Widget v0.3.3 — direct summary array pipeline
+
+Architectural change:
+OLD:
+ChatGPT full text -> PowerShell guesses/splits four summary rows -> HTML
+
+NEW:
+ChatGPT DOM -> WebView2 extracts:
+  { text: full structured answer, summary: [row1,row2,row3,row4] }
+-> PowerShell stores text and summary separately
+-> main widget renders summary[] directly
+-> detailed popup continues to use the full text
+
+This removes the repeated failure point where a flattened paragraph had to be
+re-split later in PowerShell.
+
+Additional behavior:
+- webview2_summary.json caches the last successful summary array
+- startup loads the cached summary immediately
+- manual read and automatic MutationObserver both carry summary[]
+- log records summaryCount for each live payload
+- legacy parser remains only as fallback if summary[] is absent
+
+No changes to:
+- persistent WebView2 login/profile
+- new-answer observer debounce
+- keyword notification filter
+- notification sounds
+- tray/startup/settings

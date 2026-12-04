@@ -1,0 +1,5 @@
+﻿v0.3.16.2 HOTFIX
+- Ticker summary parser now splits a scalar summary on real CR/LF boundaries.
+- If a legacy summary was flattened, it also attempts to split at later emoji/icon starts.
+- Each history entry yields up to four separate ticker parts.
+- Two four-line briefings therefore produce eight independent rotating ticker items.

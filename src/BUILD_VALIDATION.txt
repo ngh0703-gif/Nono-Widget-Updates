@@ -1,0 +1,30 @@
+Nono Widget v0.2.16.1 validation
+
+Fixed:
+- NonoWidget.ps1 Load-Settings field list quote error
+  Broken:
+  'SymbolCompatibilityEnabled,'KeywordFilterEnabled'
+  Fixed:
+  'SymbolCompatibilityEnabled','KeywordFilterEnabled'
+
+Validated:
+- RegisterToast.ps1: delimiter/quote structure OK
+- install.ps1: delimiter/quote structure OK
+- CLEAN_OLD_NONO.ps1: delimiter/quote structure OK
+- uninstall.ps1: delimiter/quote structure OK
+- NonoWidget.ps1: delimiter/quote structure OK
+- NonoServer.ps1: delimiter/quote structure OK
+- RunWidget.ps1: delimiter/quote structure OK
+
+Installer pre-flight is preserved:
+- Windows PowerShell official Parser.ParseFile() checks
+  NonoWidget.ps1 / RunWidget.ps1 / NonoServer.ps1 / RegisterToast.ps1
+  before launching the widget.
+
+Keyword alert feature preserved:
+- Filter default ON
+- Default keyword: 브리핑
+- Multiple keywords supported
+- OR matching
+- Case-insensitive
+- Main widget still syncs every answer; popup/sound/Windows alert are filtered.

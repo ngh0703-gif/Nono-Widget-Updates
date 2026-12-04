@@ -1,0 +1,25 @@
+﻿Nono Widget v0.3.14
+
+Missed briefing recovery
+- runs only after the authenticated Nono WebView2 target is connected
+- configurable recent N range: 1..50, default 10
+- scans only regular briefing assistant messages containing 정기브리핑
+- SHA-256 dedupe uses existing history store
+- direct Save-HistoryEntry means recovered items do NOT trigger popup/sound/unread alerts
+- stops after target N, 40 upward scroll attempts, or 5 stable rounds
+- new PC first run obeys the same configured N limit
+- after recovery, scrolls back to latest and reinstalls live observer
+
+Tray ticker
+- main form can hide while ticker-only borderless form remains visible
+- Floating / Taskbar overlay modes
+- taskbar rectangle comes from Shell_TrayWnd GetWindowRect with WorkingArea fallback
+- width/height, opacity, topmost, remembered location
+- left dotted drag handle
+- ticker body remains clickable and opens the exact history entry
+- tray menu can independently show/hide ticker-only mode
+
+Settings
+- 900x980 dialog, form and table AutoScroll
+- recovery / main ticker / tray ticker are separate rows
+- ticker controls use four columns instead of the clipped six-column row

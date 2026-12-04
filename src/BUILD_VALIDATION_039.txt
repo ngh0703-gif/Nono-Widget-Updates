@@ -1,0 +1,29 @@
+﻿Nono Widget v0.3.9 — Clean WebView2 Login Profile
+
+Login flow:
+- Login helper uses %LOCALAPPDATA%\NonoWidget\WebView2LoginProfile
+- The login profile is deleted/recreated before EVERY login attempt.
+- Helper does NOT register NewWindowRequested.
+- Helper initialization matches the successful v0.3.0 TEST pattern:
+  CoreWebView2Environment.CreateAsync(null, dedicatedProfile)
+  -> EnsureCoreWebView2Async
+  -> navigate https://chatgpt.com/
+- The existing main WebView2Profile is NOT touched during login.
+
+Promotion:
+- Main widget exits before helper starts.
+- LOGIN_WEBVIEW2.vbs runs NonoWebView2LoginLauncher.ps1.
+- Launcher waits until NonoWebView2Login.ps1 fully exits.
+- If login-complete flag exists:
+  1) stop only WebView2 processes that reference WebView2LoginProfile
+  2) back up existing WebView2Profile to WebView2Profile_before_v039_login
+  3) move WebView2LoginProfile -> WebView2Profile
+  4) relaunch main widget
+- If login is cancelled/failed, previous WebView2Profile remains untouched.
+
+Retained:
+- hard exit fix
+- single instance protection
+- briefing history board
+- rich formatting, clickable links
+- notification settings

@@ -1,0 +1,23 @@
+﻿Nono Widget v0.3.7
+
+Critical fixes:
+1. Hard exit:
+   - main X -> Exit-NonoWidget
+   - tray Exit -> Exit-NonoWidget
+   - Environment.Exit(0) is the final guarantee
+   - WebView2/browser/timer/tray/server cleanup is best-effort and cannot block exit
+2. Single instance:
+   - Local\NonoWidget_SingleInstance_037 Mutex
+   - second launch writes show.flag then exits
+3. Office login:
+   - v0.3.6 logged-out BrowserBridgeProfile is discarded by installer
+   - active Chrome/Edge profile is detected from Local State
+   - session-critical profile data is copied with FileShare.ReadWrite|Delete
+   - cloned profile launches minimized with local CDP
+   - no WebView2 OAuth loop in office mode
+   - existing regular-Chrome extension/server remains a parallel fallback
+4. History:
+   - preserved, no deletion/migration
+5. Extension:
+   - v0.3.7 keeps named links, bold/italic, and four-line summary
+   - automatically adopts a dot URL when storage.nonoUrl is empty

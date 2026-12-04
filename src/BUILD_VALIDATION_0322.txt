@@ -1,0 +1,18 @@
+﻿Nono Widget v0.3.2.2
+
+Observed regression:
+- Compact main panel still showed only the first summary item.
+- In some ChatGPT/Dot DOM states the four summary rows are flattened into
+  one text node and the fixed icon list did not reliably split it.
+
+Fix:
+1. WebView2 uses Unicode Extended_Pictographic / Emoji_Presentation to split
+   row-leading icons generically. No hard-coded emoji list.
+2. PowerShell fallback scans Unicode text elements and detects pictograph
+   ranges (U+1F000..U+1FAFF and U+2600..U+27BF).
+3. If fewer than four real lines exist, the generic splitter is tried before
+   rendering.
+4. Main HTML renders each returned item in its own explicit block row.
+
+WebView2 connection, login profile, observer debounce, keyword alerts,
+notification sounds, tray and settings are unchanged.

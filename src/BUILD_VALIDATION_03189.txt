@@ -1,0 +1,7 @@
+Nono Widget v0.3.18.9
+- markerless 4~7 part briefing detection
+- recovery tag prefilter removed
+- semantic briefing alert filter
+- floating top-left anchor / resize rerender / z-order restore
+- Python contract tests and shared HTML engine tests passed in Linux build environment
+- Windows PowerShell 5.1 parser/runtime self-test remains enforced by install.ps1 before overwrite

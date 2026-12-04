@@ -1,0 +1,11 @@
+﻿Nono Widget v0.3.18.6.4
+Root cause:
+- Split-NonoSummaryParts was still hard-capped at 4 rows.
+
+Fix:
+- Shared splitter now returns up to 7 rows.
+- Normalize-SummaryLines still caps compact main widget at 4.
+- Ticker extractor still caps at 7.
+- Windows runtime self-test now explicitly checks the shared splitter returns all 7 rows.
+
+No changes to v0.3.18.6.3 rendering/performance optimizations.

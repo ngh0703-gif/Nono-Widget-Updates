@@ -1,0 +1,5 @@
+v0.3.18.15 validation
+- Python contract: 34/34 PASS
+- Shared HTML engine: 12/20/28 px/s, main-mini delta 0.00%
+- New contracts: current non-briefing manual hide/fallback, notification body visible+retry, settings help layout
+- Windows PowerShell 5.1 parser/UI remains install-time validation on Windows

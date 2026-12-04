@@ -1,0 +1,11 @@
+﻿Nono Widget v0.3.16
+
+Bug fixes:
+- Show-HistoryBoard rewritten; event handlers are no longer nested in delete handler.
+- History board header is explicitly laid out and invoked before ShowDialog.
+- Window size and splitter percentage persist correctly.
+- Ticker consumes every valid history JSON entry with a summary; no false-zero regular filter.
+- Recovery status is visible in Settings.
+- Recovery aggressively sets all likely scrollers to top and clicks older/load-more controls.
+- Settings dialog is sizable and its table is AutoSize/Dock Top, allowing real vertical scroll.
+- Taskbar ticker right margin is configurable.

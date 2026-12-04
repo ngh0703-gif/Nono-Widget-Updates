@@ -1,0 +1,10 @@
+﻿Nono Widget v0.3.18.11
+- recent N rolling briefing pool verified
+- briefing marker hidden from presentation
+- markerless 3-part scheduled brief support with detail separator guard
+- release-point docking and clean upward undock
+- docked resize centers on taskbar cross-axis
+- conditional z-order repair to reduce hidden-icons flicker
+- Python contract tests 27/27 passed
+- shared HTML speed tests 12/20/28 px/s all 0.00% delta
+- Windows PowerShell 5.1 parser/runtime self-test remains enforced by install.ps1 before overwrite

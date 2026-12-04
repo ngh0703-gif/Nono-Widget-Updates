@@ -1,0 +1,11 @@
+Nono Widget v0.3.18.10
+- single floating ticker + auto taskbar docking (no production AttachToTaskbar call)
+- exact drop position persistence + docked resize
+- z-order watchdog for Explorer hidden-icons popup close
+- ticker progress preserved on move/resize/dock (no HTML rebind)
+- history preview first-open retry
+- history board X/Y persistence
+- themed/autohiding preview scrollbar
+- Python contract tests 24/24 passed
+- shared HTML speed tests 12/20/28 px/s all 0.00% delta
+- Windows PowerShell 5.1 parser/runtime self-test remains enforced by install.ps1 before overwrite

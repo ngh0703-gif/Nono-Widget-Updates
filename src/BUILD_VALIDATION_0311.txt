@@ -1,0 +1,9 @@
+﻿Nono Widget v0.3.11
+
+UI polish:
+- live alert footer countdown
+- theme-aware history board
+- 3 pastel themes
+- header avatar replaces status dot
+- configurable accent color
+- login/profile/exit/history persistence retained

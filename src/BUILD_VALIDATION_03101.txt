@@ -1,0 +1,12 @@
+﻿Nono Widget v0.3.10.1
+
+Cleanup after the successful company-PC login flow:
+- Separate login TEST remains based on the proven v0.3.0 test.
+- Once that helper process is confirmed alive, the normal internal browser/WebView2
+  is fully disposed, preventing two browser windows from staying visible together.
+- The login helper does not install the answer MutationObserver.
+  This removes the irrelevant 15-second observer installation timeout.
+- If the login helper closes without apply.flag, the main WebView2 is silently
+  initialized again for normal background monitoring.
+- If login succeeds, the authenticated profile promotion flow is unchanged.
+- Hard exit, single instance, history board, rich links and formatting are retained.

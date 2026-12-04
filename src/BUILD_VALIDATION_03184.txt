@@ -1,0 +1,9 @@
+﻿Nono Widget v0.3.18.4
+- Main marquee fixed gap: 28px.
+- Mini/taskbar ticker static verification mode: no animation, text always visible.
+- Mini ticker rotates text only on hold timer.
+- Mini overlay reasserts topmost/noactivate every 700ms.
+- Tray context menu opening/closing preserves mini overlay.
+- History board async/local handlers are GetNewClosure() closures.
+- History preview loads once after grid population.
+- WebBrowser wait cursor explicitly disabled and preview retry timer removed.

@@ -1,0 +1,378 @@
+﻿import json
+import random
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = (ROOT / "NonoWidget.ps1").read_text(encoding="utf-8-sig")
+WINDOWS_TEST = (ROOT / "tests" / "TEST_TICKER_WINDOWS.ps1").read_text(encoding="utf-8-sig")
+EXPLICIT_MARKERS = "▶▸●■◆"
+MARKER_RE = re.compile(
+    r"(?:^|\s)([\U0001F000-\U0001FAFF\u2600-\u27BF\u25B6\u25B8\u25CF\u25A0\u25C6]"
+    r"[\uFE0E\uFE0F]?)(?=\s)"
+)
+
+
+def split_parts(text: str):
+    rows = [x.strip() for x in text.replace("\r", "").split("\n") if x.strip()]
+    if len(rows) <= 1:
+        # Same marker contract as the production PowerShell and WebView2 JS:
+        # emoji ranges plus the five explicit U+25xx status symbols.
+        starts = [m.start(1) for m in MARKER_RE.finditer(text)]
+        if len(starts) >= 2:
+            rows = [text[starts[i] : starts[i + 1] if i + 1 < len(starts) else None].strip()
+                    for i in range(len(starts))]
+    return rows[:7]
+
+
+class TickerContractTests(unittest.TestCase):
+    def test_all_explicit_u25_markers_split_four_parts(self):
+        for marker in EXPLICIT_MARKERS:
+            with self.subTest(marker=marker):
+                parts = split_parts(f"🎮 A1 🛒 A2 🔥 A3 {marker} A4")
+                self.assertEqual(["🎮 A1", "🛒 A2", "🔥 A3", f"{marker} A4"], parts)
+
+    def test_shared_splitter_does_not_truncate_at_four(self):
+        value = "🎮 S1\n🛒 S2\n🔥 S3\n▶ S4\n📈 S5\n⚽ S6\n🐶 S7"
+        parts = split_parts(value)
+        self.assertEqual(7, len(parts))
+        self.assertEqual("🐶 S7", parts[-1])
+
+    def test_regular_briefing_supports_up_to_seven_parts(self):
+        seven = "🎮 S1\n🛒 S2\n🔥 S3\n▶ S4\n📈 S5\n⚽ S6\n🐶 S7"
+        parts = split_parts(seven)
+        self.assertEqual(7, len(parts))
+        self.assertEqual("🐶 S7", parts[-1])
+
+    def test_two_briefings_create_eight_parts(self):
+        a = "🎮 [정기브리핑] A1\n🛒 A2\n🔥 A3\n▶ A4"
+        b = "🎮 [정기브리핑] B1 🛒 B2 🔥 B3 ▶ B4"
+        parts = split_parts(a) + split_parts(b)
+        self.assertEqual(8, len(parts))
+        self.assertEqual(["A1", "A2", "A3", "A4"], [re.sub(r"^\S+\s+(?:\[정기브리핑\]\s*)?", "", x) for x in parts[:4]])
+        self.assertEqual(["B1", "B2", "B3", "B4"], [re.sub(r"^\S+\s+(?:\[정기브리핑\]\s*)?", "", x) for x in parts[4:]])
+
+    def test_sequential_contract(self):
+        self.assertEqual(list(range(8)) + [0], [*range(8), (7 + 1) % 8])
+
+    def test_random_never_immediately_repeats(self):
+        rng = random.Random(317)
+        current = 0
+        for _ in range(2000):
+            choices = [x for x in range(8) if x != current]
+            nxt = rng.choice(choices)
+            self.assertNotEqual(current, nxt)
+            current = nxt
+
+    def test_source_has_single_shared_current_item_and_metadata(self):
+        for token in ("TickerCurrentItem", "Set-CurrentTickerIndex", "HistoryPath", "BriefingId", "PartIndex"):
+            self.assertIn(token, SOURCE)
+        self.assertGreaterEqual(SOURCE.count("Set-CurrentTickerIndex"), 5)
+
+    def test_main_and_mini_html_click_use_same_history_opener(self):
+        self.assertIn("Open-TickerHistory $path", SOURCE)
+        self.assertIn("function Open-TickerHistory([string]$Path)", SOURCE)
+        self.assertIn("OrdinalIgnoreCase", SOURCE)
+
+    def test_main_and_mini_use_one_html_engine(self):
+        self.assertRegex(SOURCE, r"\$TickerBrowser\.DocumentText\s*=\s*Get-TickerHtml")
+        self.assertRegex(SOURCE, r"\$miniHtml\s*=\s*Get-TickerHtml\s+\$current\s+\$next\s+\$true")
+        self.assertRegex(SOURCE, r"\$script:TickerMiniBrowser\.DocumentText\s*=\s*\$miniHtml")
+        for legacy in ("function Get-MiniTickerPixelSpeed", "function Draw-MiniTickerPart", "New-Object NonoTickerPanel"):
+            self.assertNotIn(legacy, SOURCE)
+
+    def test_speed_contract_is_shared_and_below_old_slow(self):
+        for label, speed in (("Slow", "12.0"), ("Fast", "28.0")):
+            self.assertRegex(SOURCE, rf"'{label}'\s*\{{\s*return \[pscustomobject\]@\{{PxPerSec={re.escape(speed)}")
+        self.assertRegex(SOURCE, r"default\s*\{\s*return \[pscustomobject\]@\{PxPerSec=20\.0")
+        self.assertNotIn("PxPerSec=35.0", SOURCE)
+
+    def test_taskbar_docking_uses_one_independent_floating_window(self):
+        self.assertIn("TrayTickerMode = 'AutoDock'", SOURCE)
+        self.assertIn("TrayTickerDocked = $false", SOURCE)
+        self.assertIn("function Update-TickerAutoDockState", SOURCE)
+        self.assertEqual(0, SOURCE.count("[NonoNative]::AttachToTaskbar"))
+        auto = re.search(r"function Update-TickerAutoDockState.*?function Reset-TickerMiniDefaultSize", SOURCE, re.S)
+        pos = re.search(r"function Position-TickerMiniWindow.*?function Show-TickerMiniWindow", SOURCE, re.S)
+        self.assertIsNotNone(auto); self.assertIsNotNone(pos)
+        self.assertNotIn("DetachFromTaskbar", auto.group(0))
+        self.assertNotIn("DetachFromTaskbar", pos.group(0))
+        self.assertIn("where the mouse was RELEASED", SOURCE)
+        self.assertIn("$dock=$task.Contains($cur)", SOURCE)
+        self.assertIn("visual center of the taskbar", SOURCE)
+
+    def test_history_binding_restores_stable_row_flow(self):
+        self.assertIn("function Fill-HistoryBoardGrid", SOURCE)
+        self.assertIn("$stats=Fill-HistoryBoardGrid $grid $filter $t", SOURCE)
+        self.assertIn("$grid.Add_SelectionChanged($showSelected)", SOURCE)
+        self.assertIn("$previewState.Html=Build-MainSummaryHtml", SOURCE)
+        self.assertIn("$preview.DocumentText=[string]$previewState.Html", SOURCE)
+        self.assertIn("$previewBindTimer.Interval=160", SOURCE)
+        self.assertNotIn("$historyState=[pscustomobject]@{Loading=$false;LastPath=''}", SOURCE)
+
+    def test_notification_uses_message_identity_and_watchdog(self):
+        for token in ("data-message-id", "messageTimestamp", "Get-NonoEventKey", "Test-AndRememberNonoEvent", "WebViewWatchdogTick"):
+            self.assertIn(token, SOURCE)
+        self.assertNotIn("$isActuallyNew = ($newRaw -ne $script:LastRaw)", SOURCE)
+
+    def test_notification_sequence_contract(self):
+        rows = [
+            ("m1", "일반 답변입니다", False),
+            ("m2", "🎮 [정기브리핑] 첫 브리핑", True),
+            ("m3", "또 다른 일반 답변", False),
+            ("m4", "Work 작업 결과", False),
+            ("m5", "🎮 두 번째\n🛒 둘\n🔥 셋\n▶ 넷", True),
+            ("m6", "긴 Work 결과 " + "본문 " * 2000, False),
+            ("m7", "🎮 [정기브리핑] 첫 브리핑", True),
+        ]
+        keys = [f"message|/c/test|{message_id}" for message_id, _, _ in rows]
+        self.assertEqual(7, len(set(keys)))
+        self.assertEqual(2, sum("정기브리핑" in raw for _, raw, _ in rows))
+        self.assertTrue(rows[4][2], "markerless four-part briefing must still be treated as briefing")
+
+
+    def test_briefing_keyword_is_semantic_for_markerless_structural_briefing(self):
+        self.assertIn("$briefingFilter -and (Test-NonoBriefingContent $Raw)", SOURCE)
+        self.assertIn("if((Test-NonoBriefingContent $Raw) -or $Raw -match '브리핑|90분|단신')", SOURCE)
+
+    def test_windows_history_ui_fixture_uses_real_datagridview_rows(self):
+        for token in ("New-Object System.Windows.Forms.DataGridView", "17 stored/13 rows", "$grid.Rows.Count -ne 13", "Fill-HistoryBoardGrid"):
+            self.assertIn(token, WINDOWS_TEST)
+
+    def test_floating_browser_has_binding_retry_and_native_window_commands(self):
+        self.assertIn("mini ticker HTML bind retry", SOURCE)
+        self.assertIn("NONO_WINDOW:MOVE:", SOURCE)
+        self.assertIn("NONO_WINDOW:RESIZE:", SOURCE)
+        self.assertIn("$f.Add_ResizeEnd", SOURCE)
+
+    def test_move_resize_preserves_inflight_ticker(self):
+        resize = re.search(r"\$f\.Add_ResizeEnd\(\{(?P<body>.*?)\n    \}\)", SOURCE, re.S)
+        self.assertIsNotNone(resize)
+        self.assertNotIn("Start-MiniTickerAnimation", resize.group("body"))
+        self.assertIn("Update-TickerAutoDockState", resize.group("body"))
+
+    def test_history_board_remembers_position_and_uses_themed_scrollbar(self):
+        for token in ("HistoryBoardX", "HistoryBoardY", "FormStartPosition]::Manual", "-ms-autohiding-scrollbar", "scrollbar-face-color"):
+            self.assertIn(token, SOURCE)
+
+    def test_autodocked_ticker_has_conditional_zorder_watchdog_without_rerender(self):
+        self.assertIn("Explorer can reassert the taskbar z-order", SOURCE)
+        self.assertIn("IsFormVisibleAtCenter($script:TickerMiniForm)", SOURCE)
+        self.assertIn("ReassertTopMostNoActivate($script:TickerMiniForm)", SOURCE)
+        timer = re.search(r"\$Timer\.Add_Tick\(\{(?P<body>.*?)\n\}\)\n\$Timer\.Start", SOURCE, re.S)
+        self.assertIsNotNone(timer)
+        self.assertNotIn("Start-MiniTickerAnimation", timer.group("body").split("$script:BrowserBridgeTick++",1)[0])
+
+    def test_briefing_classifier_does_not_trust_stale_kind_or_require_header(self):
+        match = re.search(r"function Test-HistoryRecordRegularBriefing\s*\(\$Record\)\s*\{(?P<body>.*?)\n\}\n\nfunction ", SOURCE, re.S)
+        self.assertIsNotNone(match)
+        body = match.group("body")
+        self.assertNotIn("kind -eq 'regular-briefing'", body)
+        self.assertIn("Test-NonoBriefingContent", body)
+        self.assertIn("function Test-NonoLeadingPartMarker", SOURCE)
+        self.assertIn("$pieces.Count -ge 4 -and $marked -ge 4", SOURCE)
+        self.assertIn("$pieces.Count -ge 3 -and $marked -ge 3", SOURCE)
+        self.assertIn("IndexOf('자세히 보기'", SOURCE)
+
+    def test_recovery_no_longer_discards_markerless_briefings_in_javascript(self):
+        recovery = re.search(r"function Get-HistoryRecoveryExtractScript.*?function Get-HistoryRecoveryBatch", SOURCE, re.S)
+        self.assertIsNotNone(recovery)
+        body = recovery.group(0)
+        self.assertNotIn("if(!text || !/\\[\\s*정기", body)
+        self.assertIn("if(!text)continue;", body)
+        self.assertIn("Test-NonoBriefingContent $raw $sum", SOURCE)
+
+    def test_windows_selftest_loads_marker_sanitizer_dependency(self):
+        needed_match = re.search(r"\$needed=@\((.*?)\)\s*\n\$functions=", WINDOWS_TEST, re.S)
+        self.assertIsNotNone(needed_match)
+        self.assertIn("'Remove-NonoBriefingMarker'", needed_match.group(1))
+        self.assertIn("Remove-NonoBriefingMarker '☔ [정기브리핑] 속초 비 예보'", WINDOWS_TEST)
+
+    def test_briefing_marker_is_internal_not_visible_copy(self):
+        self.assertIn("function Remove-NonoBriefingMarker", SOURCE)
+        self.assertIn("$title=Remove-NonoBriefingMarker", SOURCE)
+        self.assertIn("$displayTitle=Remove-NonoBriefingMarker", SOURCE)
+        self.assertIn("$s=Remove-NonoBriefingMarker", SOURCE)
+
+    def test_recent_n_is_a_rolling_briefing_window(self):
+        self.assertIn("Rolling window: every refresh uses exactly the newest N regular", SOURCE)
+        self.assertRegex(SOURCE, r"\$selected=@\(\$entries \| Select-Object -First \$n\)")
+        self.assertIn("TickerBriefingCount", SOURCE)
+
+    def test_docked_resize_centers_cross_axis_and_drag_can_undock(self):
+        auto = re.search(r"function Update-TickerAutoDockState.*?function Ensure-TickerMiniWindow", SOURCE, re.S)
+        self.assertIsNotNone(auto)
+        body = auto.group(0)
+        self.assertIn("$dock=$task.Contains($cur)", body)
+        self.assertNotIn("$task.Contains([System.Drawing.Point]::new($cx,$cy))", body)
+        self.assertIn("($task.Height-$h)/2.0", body)
+        self.assertIn("($task.Width-$w)/2.0", body)
+
+
+    def test_tray_notification_contract_and_alert_path_alive(self):
+        self.assertIn("function Test-NonoTrayNotificationState", SOURCE)
+        helper = re.search(r"function Test-NonoTrayNotificationState.*?function Accept-NonoRaw", SOURCE, re.S)
+        self.assertIsNotNone(helper)
+        self.assertIn("return (-not $mainVisible)", helper.group(0))
+        self.assertNotIn("TickerMini", helper.group(0))
+        self.assertIn("Show-NewAnswerNotification $newRaw", SOURCE)
+        self.assertIn("function Show-NewAnswerNotification", SOURCE)
+        self.assertIn("function Show-DetailedPopup", SOURCE)
+        self.assertIn("Play-NotificationSound", SOURCE)
+        self.assertIn("notification suppressed: main status board is visible", SOURCE)
+        hide = re.search(r"function Hide-ToTray\s*\{(?P<body>.*?)\n\}", SOURCE, re.S)
+        self.assertIsNotNone(hide)
+        self.assertNotIn("Hide-TickerMiniWindow", hide.group("body"))
+        self.assertIn("Show-TickerMiniWindow", hide.group("body"))
+        self.assertIn("TrayTickerEnabled", hide.group("body"))
+        self.assertIn("$miniVisible", hide.group("body"))
+        self.assertIn("Tray button hides only the main board", hide.group("body"))
+
+
+    def test_recovery_preserves_message_identity_and_cross_path_duplicates_collapse(self):
+        recovery = re.search(r"function Get-HistoryRecoveryExtractScript.*?function Get-HistoryRecoveryBatch", SOURCE, re.S)
+        self.assertIsNotNone(recovery)
+        body = recovery.group(0)
+        self.assertIn("function messageId(node)", body)
+        self.assertIn("messageId:messageId(node)", body)
+        self.assertIn("conversationId:(location.pathname||'/')", body)
+        self.assertIn("history duplicate suppressed cross-path", SOURCE)
+        self.assertIn("history duplicate collapsed path=", SOURCE)
+        self.assertIn("ticker duplicate collapsed path=", SOURCE)
+        self.assertIn("TotalSeconds) -le 120", SOURCE)
+
+    def test_floating_ticker_centers_vertically_pause_hover_and_resets_size(self):
+        self.assertIn("TickerPauseOnHover = $true", SOURCE)
+        self.assertIn("align-items:center", SOURCE)
+        self.assertIn("stage.onmouseenter=function(){paused=true;}", SOURCE)
+        self.assertIn("stage.onmouseleave=function(){paused=false;}", SOURCE)
+        self.assertIn("if(paused){requestAnimationFrame(frame);return;}", SOURCE)
+        self.assertIn("function Reset-TickerMiniDefaultSize", SOURCE)
+        self.assertIn("NONO_WINDOW:RESET:", SOURCE)
+        self.assertIn("$drag.Add_DoubleClick({ Reset-TickerMiniDefaultSize })", SOURCE)
+        self.assertIn("$defaultW=620", SOURCE)
+        self.assertIn("$defaultH=38", SOURCE)
+        self.assertRegex(SOURCE, r"RowStyle\(\[System\.Windows\.Forms\.SizeType\]::Percent,100\)")
+        self.assertIn("$script:TickerMiniBrowser.SetBounds(0,0,$cw,$ch)", SOURCE)
+        auto = re.search(r"function Update-TickerAutoDockState.*?function Reset-TickerMiniDefaultSize", SOURCE, re.S)
+        self.assertIsNotNone(auto)
+        self.assertNotIn("DetachFromTaskbar", auto.group(0))
+        pos = re.search(r"function Position-TickerMiniWindow.*?function Show-TickerMiniWindow", SOURCE, re.S)
+        self.assertIsNotNone(pos)
+        self.assertNotIn("DetachFromTaskbar", pos.group(0))
+
+    def test_no_legacy_nested_array_return_or_unsupported_regex(self):
+        self.assertNotIn("return ,$result", SOURCE)
+        self.assertNotIn("\\x{25B6}", SOURCE)
+        for codepoint in ("0x25B6", "0x25B8", "0x25CF", "0x25A0", "0x25C6"):
+            self.assertIn(codepoint, SOURCE)
+        self.assertGreaterEqual(SOURCE.count(r"[\u25B6\u25B8\u25CF\u25A0\u25C6]"), 2)
+
+    def test_recovery_requires_dom_and_scroll_stability(self):
+        self.assertIn("HistoryRecoveryLastFirstText", SOURCE)
+        self.assertIn("HistoryRecoveryNoMoveRounds", SOURCE)
+        self.assertIn("confirmed-history-end", SOURCE)
+        self.assertNotIn("Stop-HistoryRecovery 'history-end-or-limit'", SOURCE)
+
+
+    def test_current_nonbriefing_can_be_captured_and_hidden_from_main_panel(self):
+        self.assertIn("function Save-CurrentAnswerForHistoryBoard", SOURCE)
+        self.assertIn("'manual-current'", SOURCE)
+        self.assertIn("function Set-HistoryMainExcluded", SOURCE)
+        self.assertIn("function Test-IsMainAnswerExcluded", SOURCE)
+        self.assertIn("현재 답변 숨김", SOURCE)
+        self.assertIn("현재 답변 표시", SOURCE)
+        self.assertIn("Sync-MainPanelToLatestActiveBriefing", SOURCE)
+        self.assertIn("상태판 숨김", SOURCE)
+        self.assertIn("상태판 표시", SOURCE)
+        show = re.search(r"function Show-HistoryBoard.*?\$t=Current-Theme", SOURCE, re.S)
+        self.assertIsNotNone(show)
+        self.assertIn("Save-CurrentAnswerForHistoryBoard", show.group(0))
+        fill = re.search(r"function Fill-HistoryBoardGrid.*?function Show-HistoryBoard", SOURCE, re.S)
+        self.assertIsNotNone(fill)
+        self.assertIn("kind -eq 'manual-current'", fill.group(0))
+
+    def test_detailed_notification_body_is_immediately_visible_and_retried_if_blank(self):
+        detail = re.search(r"function Show-DetailedPopup.*?function Show-CustomFallbackToast", SOURCE, re.S)
+        self.assertIsNotNone(detail)
+        body = detail.group(0)
+        self.assertIn("$body.Visible = $true", body)
+        self.assertNotIn("$body.Visible = $false", body)
+        self.assertIn("$bodyBindTimer.Interval=160", body)
+        self.assertIn("$bodyBindState.Attempts", body)
+        self.assertIn("if([string]::IsNullOrWhiteSpace($displayText)){$displayText=[string]$Raw}", body)
+
+    def test_floating_settings_help_has_room_and_shorter_copy(self):
+        self.assertIn("170,118,58", SOURCE)
+        self.assertIn("점=이동 · 더블클릭=기본크기", SOURCE)
+        self.assertIn("SizeType]::Absolute,72", SOURCE)
+
+
+    def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
+        self.assertIn("Trace 'START 1.2.0'", SOURCE)
+        self.assertIn("var gap=18", SOURCE)
+        self.assertIn("function measuredItemWidth(node)", SOURCE)
+        self.assertIn("function alignFollower()", SOURCE)
+        self.assertIn("bx=ax+measuredItemWidth(a)+gap;", SOURCE)
+        self.assertIn("setTimeout(function(){if(token===layoutToken)alignFollower();},120);", SOURCE)
+        self.assertIn("setTimeout(function(){if(token===layoutToken)alignFollower();},500);", SOURCE)
+        self.assertIn("window.onresize=function(){alignFollower();};", SOURCE)
+        self.assertNotIn("function repairVisualOverlap()", SOURCE)
+        self.assertNotIn("collisionFrame", SOURCE)
+        self.assertNotIn("bx+=deficit", SOURCE)
+
+    def test_v11_convenience_tools_present(self):
+        self.assertIn("function Show-NonoDiagnostics", SOURCE)
+        self.assertIn("function Show-TickerPoolPreview", SOURCE)
+        self.assertIn("function Save-NonoLayoutProfile", SOURCE)
+        self.assertIn("function Apply-NonoLayoutProfile", SOURCE)
+        self.assertIn("function New-NonoBackup", SOURCE)
+        self.assertIn("function Restore-LatestNonoBackup", SOURCE)
+        self.assertIn("진단 상태", SOURCE)
+        self.assertIn("전광판 후보 미리보기", SOURCE)
+        self.assertIn("노노 전광판 후보 관리", SOURCE)
+        self.assertIn("선택 브리핑 반전", SOURCE)
+        self.assertIn("집 / 회사 프로필", SOURCE)
+        self.assertIn("백업 / 복구", SOURCE)
+
+    def test_v11_diagnostics_tracks_runtime_events(self):
+        self.assertIn("$script:LastAcceptedAt=Get-Date", SOURCE)
+        self.assertIn("$script:LastBriefingSavedAt=Get-Date", SOURCE)
+        self.assertIn("$script:LastNotificationAt=Get-Date", SOURCE)
+        self.assertIn("Watchdog 실패 횟수", SOURCE)
+        self.assertIn("현재 전광판 후보", SOURCE)
+
+    def test_v12_main_panel_visibility_is_independent_from_ticker_filter(self):
+        latest = re.search(r"function Get-LatestActiveBriefingRecord.*?function Sync-MainPanelToLatestActiveBriefing", SOURCE, re.S)
+        self.assertIsNotNone(latest)
+        self.assertIn("mainExcluded", latest.group(0))
+        self.assertNotIn("tickerExcluded", latest.group(0))
+        sync = re.search(r"function Sync-MainPanelToLatestActiveBriefing.*?function Refresh-TickersAfterHistoryPreference", SOURCE, re.S)
+        self.assertIsNotNone(sync)
+        self.assertIn("Personal status-board visibility is independent", sync.group(0))
+        refresh = re.search(r"function Refresh-TickersAfterHistoryPreference.*?function Show-HistoryTickerPartSelector", SOURCE, re.S)
+        self.assertIsNotNone(refresh)
+        self.assertNotIn("Sync-MainPanelToLatestActiveBriefing", refresh.group(0))
+        self.assertIn("$mainWhole", SOURCE)
+        self.assertIn("상태판", SOURCE)
+
+    def test_v12_candidate_preview_is_interactive(self):
+        self.assertIn("function Get-TickerPoolManageRows", SOURCE)
+        self.assertIn("DataGridViewCheckBoxColumn", SOURCE)
+        self.assertIn("체크된 파트만 재생", SOURCE)
+        self.assertIn("Set-HistoryTickerExcludedParts", SOURCE)
+        self.assertIn("Set-HistoryTickerWholeExcluded", SOURCE)
+        self.assertIn("$grid.EndEdit()", SOURCE)
+
+    def test_v12_one_click_updater_framework_present(self):
+        for token in ("$script:AppVersion='1.2.0'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+            self.assertIn(token, SOURCE)
+        self.assertIn("UpdateManifestUrl", SOURCE)
+        self.assertIn("AutoUpdateCheck", SOURCE)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

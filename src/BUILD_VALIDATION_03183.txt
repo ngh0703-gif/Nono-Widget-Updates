@@ -1,0 +1,7 @@
+﻿v0.3.18.3 Runtime Ticker Fix
+
+- Main ticker has post-Form.Shown and post-tray-restore rendering.
+- Main scroll animation is a continuous two-item conveyor without page reload between parts.
+- Mini/taskbar scroll starts current text at x=8 immediately and moves two labels continuously.
+- History board loads rows and first preview after the dialog is shown.
+- Existing independent-part source, sequential/random chooser, and history paths are preserved.

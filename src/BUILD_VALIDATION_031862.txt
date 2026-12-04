@@ -1,0 +1,7 @@
+﻿Nono Widget v0.3.18.6.2
+- NonoTickerPanel is double buffered and resize-redrawn.
+- Mini ticker uses ~30fps instead of 40fps.
+- Ticker baseline is top-left (2px) for tall windows; vertically centered only when the strip is short.
+- ScrollLeft keeps 20px continuous gap between current and next parts.
+- Leading emoji/symbol grapheme uses Segoe UI Emoji/Symbol fallback.
+- Rest of text uses configured ticker font/size/bold.

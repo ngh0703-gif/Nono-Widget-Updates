@@ -1,0 +1,19 @@
+노노 자동업데이트 서버 설정
+
+권장: GitHub Releases + raw latest.json
+
+latest.json 예시:
+{
+  "version": "1.2.1",
+  "packageUrl": "https://github.com/<owner>/<repo>/releases/download/v1.2.1/Nono_Widget_v1.2.1_FULL.zip",
+  "sha256": "<FULL ZIP SHA256>",
+  "notes": "변경사항"
+}
+
+1. latest.json을 영구 HTTPS 주소에 올립니다.
+2. 노노 트레이 → 업데이트 → 업데이트 서버 설정에서 latest.json 주소를 한 번 입력합니다.
+3. 이후 트레이 → 업데이트 → 업데이트 확인만 누르면 됩니다.
+4. 자동 확인 사용을 켜면 기본 24시간 간격으로 새 버전을 확인합니다.
+
+업데이트 과정:
+버전 확인 → FULL ZIP 다운로드 → SHA-256 검증 → 설정/히스토리 자동백업 → 별도 업데이터 실행 → 설치 → 재시작

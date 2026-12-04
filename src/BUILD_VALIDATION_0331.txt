@@ -1,0 +1,25 @@
+﻿Nono Widget v0.3.3.1 — WebView2 event-chain fix
+
+Root cause proven by widget.log:
+- WebView2 runtime and bridge initialized successfully.
+- NavigationCompleted then threw because the asynchronous handler tried to
+  update a function-local browser status variable via .Text.
+- The exception happened BEFORE Install-WebViewObserver / baseline read.
+- Therefore the widget stayed on legacy cached text and never received the
+  v0.3.3 direct summary array.
+- Early cache load also called Save-Settings before that function had been
+  defined at runtime.
+
+Fixes:
+1. Internal browser status Label is stored in script scope.
+2. All async status updates use Set-InternalBrowserStatus(), which never throws.
+3. Observer install and baseline read now run BEFORE cosmetic status updates.
+4. Startup cache calls Accept-NonoRaw(..., PersistSettings=$false).
+5. Save-Settings inside Accept-NonoRaw is guarded.
+6. Logs now record:
+   - WebView2 target navigation matched
+   - WebView2 observer installed result
+   - WebView2 manual payload summaryCount=N
+   - WebView2 auto payload summaryCount=N
+
+Direct summary[] architecture from v0.3.3 is unchanged.

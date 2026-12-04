@@ -1,0 +1,6 @@
+﻿Nono Widget v0.3.18.6.7
+- Shared speed: Slow=35, Normal=55, Fast=85 px/s.
+- Mini animation captures PxPerSec into state and uses it directly per tick.
+- Main HTML reads the same Get-TickerSpeedValues.
+- Periodic TickerMiniZTimer removed completely.
+- Main panel can sync to latest active regular briefing after exclusions.

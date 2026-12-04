@@ -1,0 +1,6 @@
+﻿v0.3.16.1 HOTFIX
+- Recovery target is script-scoped; delayed timer never uses local $target.
+- Ticker source is every visible history JSON.
+- Summary parser: stored summary -> raw pre-detail first four lines -> title.
+- Empty ticker cache with existing history forces a refresh.
+- Restart forces ticker data rebuild.

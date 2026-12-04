@@ -1,0 +1,18 @@
+﻿Nono Widget v0.3.9.1
+
+Critical fix:
+- The main widget no longer executes LOGIN_WEBVIEW2.vbs when the user selects
+  "깨끗한 WebView2 로그인".
+- It directly starts NonoWebView2LoginLauncher.ps1 through Windows PowerShell.
+- Therefore Windows Script Host encoding/parser failures cannot block the login helper.
+
+Fallbacks:
+- LOGIN_WEBVIEW2.vbs rewritten as 7-bit ASCII with NO BOM.
+- LOGIN_WEBVIEW2_DIRECT.cmd added as a manual fallback.
+
+Expected user-visible behavior:
+1. Click "깨끗한 WebView2 로그인".
+2. Main widget exits.
+3. A separate "노노 WebView2 로그인 도우미 v0.3.9.1" window opens.
+4. Google login is performed inside THAT helper WebView2.
+5. Only after successful login is the clean login profile promoted to the main profile.

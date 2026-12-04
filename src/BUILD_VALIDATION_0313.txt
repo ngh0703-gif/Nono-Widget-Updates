@@ -1,0 +1,8 @@
+﻿Nono Widget v0.3.13
+Header rebuilt with explicit Panel bounds.
+Ticker advances only after animation completion.
+ScrollLeft fully crosses viewport and repeats 1..5 times.
+SlideDown uses simultaneous outgoing/current and incoming/next.
+Fade slowed.
+Ticker font size/bold/speed/repeat/hold are configurable.
+Existing login/history/themes/countdown/exit are preserved.
