@@ -25,103 +25,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           CHANGED="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" || true)"
-          BOOT="$(printf '%s\n' "$CHANGED" | grep -E '^(bootstrap/)?Nono_Widget_.*_FULL\.zip
+          BOOT="$(printf '%s\n' "$CHANGED" | grep -E '^(bootstrap/)?Nono_Widget_.*_FULL\.zip$' | tail -n 1 || true)"
           PATCH="$(printf '%s\n' "$CHANGED" | grep -E '^patches/.*\.patch$' | tail -n 1 || true)"
 
-          if [ -n "$BOOT" ]; then
-            echo "Bootstrapping from $BOOT"
-            rm -rf src
-            mkdir -p src
-            unzip -q "$BOOT" -d src
-          elif [ -n "$PATCH" ]; then
-            if [ ! -f src/NonoWidget.ps1 ]; then
-              echo "src baseline is missing. Upload bootstrap FULL zip first." >&2
-              exit 1
-            fi
-            echo "Applying $PATCH"
-            git apply --directory=src --whitespace=nowarn "$PATCH"
-          elif [ ! -f src/NonoWidget.ps1 ]; then
-            echo "Nothing to build yet. Upload bootstrap FULL zip first." >&2
-            exit 1
-          fi
-
-          VERSION="$(python3 - <<'PY'
-          import re
-          from pathlib import Path
-          s=Path('src/NonoWidget.ps1').read_text(encoding='utf-8-sig')
-          m=re.search(r"\$script:AppVersion='([^']+)'",s)
-          if not m: raise SystemExit('AppVersion not found')
-          print(m.group(1))
-          PY
-          )"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "PACKAGE=Nono_Widget_v${VERSION}_FULL.zip" >> "$GITHUB_ENV"
-
-      - name: Commit updated source tree
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "nono-update-bot"
-          git config user.email "nono-update-bot@users.noreply.github.com"
-          git add src
-          if ! git diff --cached --quiet; then
-            git commit -m "Update Nono Widget source to v${VERSION}"
-            git push
-          fi
-
-      - name: Build FULL zip and checksum
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -f "$PACKAGE"
-          (cd src && zip -qr "../$PACKAGE" .)
-          SHA256="$(sha256sum "$PACKAGE" | awk '{print $1}')"
-          echo "SHA256=$SHA256" >> "$GITHUB_ENV"
-
-      - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="v${VERSION}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$PACKAGE" --clobber
-          else
-            gh release create "$TAG" "$PACKAGE" --title "Nono Widget v${VERSION}" --notes "Nono Widget automatic update package v${VERSION}"
-          fi
-
-      - name: Update latest.json
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, os
-          version=os.environ['VERSION']
-          package=os.environ['PACKAGE']
-          sha=os.environ['SHA256']
-          data={
-            'version': version,
-            'packageUrl': f'https://github.com/ngh0703-gif/Nono-Widget-Updates/releases/download/v{version}/{package}',
-            'sha256': sha,
-            'notes': f'Nono Widget v{version} 자동 업데이트 패키지'
-          }
-          with open('latest.json','w',encoding='utf-8') as f:
-            json.dump(data,f,ensure_ascii=False,indent=2)
-            f.write('\n')
-          PY
-          git add latest.json
-          if ! git diff --cached --quiet; then
-            git commit -m "Publish latest.json for v${VERSION}"
-            git push
-          fi
- | tail -n 1 || true)"
           if [ -z "$BOOT" ] && [ ! -f src/NonoWidget.ps1 ]; then
             BOOT="$(find . -maxdepth 2 -type f -name 'Nono_Widget_*_FULL.zip' -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2- || true)"
             BOOT="${BOOT#./}"
           fi
-          PATCH="$(printf '%s\n' "$CHANGED" | grep -E '^patches/.*\.patch$' | tail -n 1 || true)"
 
           if [ -n "$BOOT" ]; then
             echo "Bootstrapping from $BOOT"
@@ -130,25 +42,29 @@ jobs:
             unzip -q "$BOOT" -d src
           elif [ -n "$PATCH" ]; then
             if [ ! -f src/NonoWidget.ps1 ]; then
-              echo "src baseline is missing. Upload bootstrap FULL zip first." >&2
+              echo "src baseline is missing. Upload a FULL zip first." >&2
               exit 1
             fi
             echo "Applying $PATCH"
             git apply --directory=src --whitespace=nowarn "$PATCH"
-          elif [ ! -f src/NonoWidget.ps1 ]; then
-            echo "Nothing to build yet. Upload bootstrap FULL zip first." >&2
+          elif [ -f src/NonoWidget.ps1 ]; then
+            echo "Using existing src baseline."
+          else
+            echo "No source baseline found." >&2
             exit 1
           fi
 
           VERSION="$(python3 - <<'PY'
           import re
           from pathlib import Path
-          s=Path('src/NonoWidget.ps1').read_text(encoding='utf-8-sig')
-          m=re.search(r"\$script:AppVersion='([^']+)'",s)
-          if not m: raise SystemExit('AppVersion not found')
+          s = Path('src/NonoWidget.ps1').read_text(encoding='utf-8-sig')
+          m = re.search(r"\$script:AppVersion\s*=\s*'([^']+)'", s)
+          if not m:
+              raise SystemExit('AppVersion not found')
           print(m.group(1))
           PY
           )"
+
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "PACKAGE=Nono_Widget_v${VERSION}_FULL.zip" >> "$GITHUB_ENV"
 
@@ -192,19 +108,20 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, os
-          version=os.environ['VERSION']
-          package=os.environ['PACKAGE']
-          sha=os.environ['SHA256']
-          data={
-            'version': version,
-            'packageUrl': f'https://github.com/ngh0703-gif/Nono-Widget-Updates/releases/download/v{version}/{package}',
-            'sha256': sha,
-            'notes': f'Nono Widget v{version} 자동 업데이트 패키지'
+          version = os.environ['VERSION']
+          package = os.environ['PACKAGE']
+          sha = os.environ['SHA256']
+          data = {
+              'version': version,
+              'packageUrl': f'https://github.com/ngh0703-gif/Nono-Widget-Updates/releases/download/v{version}/{package}',
+              'sha256': sha,
+              'notes': f'Nono Widget v{version} 자동 업데이트 패키지'
           }
-          with open('latest.json','w',encoding='utf-8') as f:
-            json.dump(data,f,ensure_ascii=False,indent=2)
-            f.write('\n')
+          with open('latest.json', 'w', encoding='utf-8') as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+              f.write('\n')
           PY
+
           git add latest.json
           if ! git diff --cached --quiet; then
             git commit -m "Publish latest.json for v${VERSION}"
