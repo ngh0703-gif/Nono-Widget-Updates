@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'bootstrap/Nono_Widget_*_FULL.zip'
+      - 'Nono_Widget_*_FULL.zip'
       - 'patches/*.patch'
   workflow_dispatch:
 
