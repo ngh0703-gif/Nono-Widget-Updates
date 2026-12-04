@@ -368,15 +368,12 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$grid.EndEdit()", SOURCE)
 
     def test_release_version_matches_windows_preflight_contract(self):
-        app = re.search(r"\\$script:AppVersion='([^']+)'", SOURCE)
+        app = re.search(r"\$script:AppVersion='([^']+)'", SOURCE)
         self.assertIsNotNone(app)
         version = app.group(1)
-        trace = re.search(r"Trace 'START ([0-9\\.]+)'", WINDOWS_TEST)
-        self.assertIsNotNone(trace)
-        self.assertEqual(version, trace.group(1).replace("\\.", "."))
-        winver = re.search(r"AppVersion=''([0-9\\.]+)''", WINDOWS_TEST)
-        self.assertIsNotNone(winver)
-        self.assertEqual(version, winver.group(1).replace("\\.", "."))
+        normalized = WINDOWS_TEST.replace("\\.", ".")
+        self.assertIn(f"Trace 'START {version}'", normalized)
+        self.assertIn(f"AppVersion=''{version}''", normalized)
 
     def test_v12_one_click_updater_framework_present(self):
         for token in ("$script:AppVersion='1.2.2'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
