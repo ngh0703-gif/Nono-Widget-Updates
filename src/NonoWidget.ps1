@@ -352,8 +352,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.2.2'
-$script:AppVersion='1.2.2'
+Trace 'START 1.2.3'
+$script:AppVersion='1.2.3'
 
 function Default-Settings {
     [pscustomobject]@{
@@ -451,6 +451,13 @@ function Load-Settings {
 }
 
 $script:S = Load-Settings
+$script:CanonicalUpdateManifestUrl='https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json'
+try{
+    $currentUpdateUrl=[string]$script:S.UpdateManifestUrl
+    if([string]::IsNullOrWhiteSpace($currentUpdateUrl) -or $currentUpdateUrl -match 'ngh0703-gif/Nono-Widget-Updates/.+(latest|bootstrap).*\.json'){
+        $script:S.UpdateManifestUrl=$script:CanonicalUpdateManifestUrl
+    }
+}catch{}
 # v0.3.17: legacy Chrome bridge is retired. Authentication is performed once
 # in a dedicated WebView2 login helper that shares WebView2Profile.
 $script:S.BrowserBridgeEnabled=$false
@@ -5799,7 +5806,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.2.2 진단
+노노 위젯 v1.2.3 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -5870,7 +5877,9 @@ function Invoke-NonoUpdateCheck([bool]$Silent=$false){
             return
         }
         [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-        $manifest=Invoke-RestMethod -Uri $url -TimeoutSec 20
+        $sep=if($url.Contains('?')){'&'}else{'?'}
+        $manifestUrl=$url+$sep+'nono_cache_bust='+([guid]::NewGuid().ToString('N'))
+        $manifest=Invoke-RestMethod -Uri $manifestUrl -TimeoutSec 20 -Headers @{'Cache-Control'='no-cache';'Pragma'='no-cache'}
         $latest=[string]$manifest.version
         $packageUrl=[string]$manifest.packageUrl
         $sha=[string]$manifest.sha256
