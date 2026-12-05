@@ -5464,7 +5464,7 @@ function Show-NonoDiagnostics {
         $f.Text='노노 진단 상태'
         $f.Font=Safe-Font 'Malgun Gothic' 9
         $f.StartPosition=[System.Windows.Forms.FormStartPosition]::CenterParent
-        $f.ClientSize=New-Object System.Drawing.Size(650,470)
+        $f.ClientSize=New-Object System.Drawing.Size(760,640)
         $box=New-Object System.Windows.Forms.TextBox
         $box.Multiline=$true;$box.ReadOnly=$true;$box.ScrollBars=[System.Windows.Forms.ScrollBars]::Vertical;$box.Dock=[System.Windows.Forms.DockStyle]::Fill
         $refresh=New-Object System.Windows.Forms.Button;$refresh.Text='새로고침';$refresh.Dock=[System.Windows.Forms.DockStyle]::Bottom;$refresh.Height=36
@@ -5473,6 +5473,13 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $miniState='';try{$miniState=[NonoNative]::DescribeFormState($script:TickerMiniForm)}catch{$miniState='state-error: '+$_.Exception.Message}
+            $recentMini=''
+            try{
+                $recentMini=@(Get-Content $LogPath -Tail 120 -Encoding UTF8 -ErrorAction SilentlyContinue |
+                    Where-Object {$_ -match 'mini ticker'} |
+                    Select-Object -Last 12) -join "`r`n"
+            }catch{}
+            if([string]::IsNullOrWhiteSpace($recentMini)){$recentMini='(기록 없음)'}
             $box.Text=@"
 노노 위젯 v$($script:AppVersion) 진단
 
@@ -5495,6 +5502,9 @@ function Show-NonoDiagnostics {
 - 마지막 Health 복구: $($script:TickerMiniHealthLastReason)
 - 상태 변화 횟수: $($script:TickerMiniStateTransitions)
 - Native 상태: $miniState
+
+최근 플로팅 이벤트
+$recentMini
 
 전광판/기록
 - 저장 파일: $historyCount 개
