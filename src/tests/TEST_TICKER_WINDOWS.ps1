@@ -99,7 +99,7 @@ if($sourceText -notmatch 'TickerMiniLastHideReason'){throw 'Definitive ticker hi
 if($sourceText -notmatch 'zVsTaskbar='){throw 'Taskbar-relative z-order diagnostics missing'}
 if($sourceText -notmatch 'ForceTopMostAboveTaskbar'){throw 'Taskbar Z-order force repair missing'}
 if($sourceText -notmatch 'HWND_NOTOPMOST'){throw 'Topmost band reinsertion support missing'}
-if($sourceText -notmatch 'taskbar-zorder '){throw 'Taskbar Z-order recovery reason missing'}
+if($sourceText -notmatch 'taskbar-zorder-fallback '){throw 'Taskbar Z-order fallback reason missing'}
 if($sourceText -notmatch 'SetTaskbarOwner'){throw 'Taskbar owner structural fix missing'}
 if($sourceText -notmatch 'IsOwnedByTaskbar'){throw 'Taskbar owner verification missing'}
 if($sourceText -notmatch 'GWLP_HWNDPARENT'){throw 'Top-level owner API missing'}
