@@ -172,7 +172,7 @@ try {
         (Join-Path $InstallDir 'RunWidget.ps1'),
         (Join-Path $InstallDir 'NonoWebView2Login.ps1'),
         (Join-Path $InstallDir 'NonoWebView2LoginLauncher.ps1'),
-        (Join-Path $InstallDir 'NonoUpdater.ps1'),
+        (Join-Path $InstallDir 'NonoUpdater.ps1')
     )
     foreach($parseTarget in $parseTargets){
         $tokens=$null; $parseErrors=$null
