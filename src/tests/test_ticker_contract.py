@@ -169,6 +169,11 @@ class TickerContractTests(unittest.TestCase):
         self.assertIsNotNone(timer)
         self.assertNotIn("Start-MiniTickerAnimation", timer.group("body").split("$script:BrowserBridgeTick++",1)[0])
 
+    def test_windows_rolling_pool_fixture_matches_five_part_rule(self):
+        self.assertIn("Recent 6 rolling pool expected 30 parts", WINDOWS_TEST)
+        self.assertIn("📈 R$i-5", WINDOWS_TEST)
+        self.assertNotIn("Recent 6 rolling pool expected 24 parts", WINDOWS_TEST)
+
     def test_briefing_classifier_does_not_trust_stale_kind_or_require_header(self):
         match = re.search(r"function Test-HistoryRecordRegularBriefing\s*\(\$Record\)\s*\{(?P<body>.*?)\n\}\n\nfunction ", SOURCE, re.S)
         self.assertIsNotNone(match)
@@ -315,7 +320,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.2.4'", SOURCE)
+        self.assertIn("Trace 'START 1.2.5'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -388,7 +393,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.2.4'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.2.5'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)

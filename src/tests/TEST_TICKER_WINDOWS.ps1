@@ -30,7 +30,7 @@ foreach($marker in @('▶','▸','●','■','◆')){
   if([string]$actual[3] -ne ($marker+' A4')){throw "Explicit marker $marker produced wrong final part: $($actual[3])"}
 }
 
-# Regular briefings are 4~7 parts. Stored compact summary may contain only
+# Regular briefing extraction supports up to 7 parts. Markerless structural
 # the first four, so production ticker extraction must recover parts 5~7 from raw.
 $rows7=@(
   '🎮 [정기브리핑] S1','🛒 S2','🔥 S3','▶ S4','📈 S5','⚽ S6','🐶 S7'
@@ -89,7 +89,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.2\.4'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.2\.5'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -99,7 +99,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.2\.4'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.2\.5'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
@@ -165,23 +165,23 @@ try{
   1..1000 | ForEach-Object {$next=Get-NextTickerIndex $current;if($next -eq $current){throw 'Random repeated immediately'};$current=$next}
   [void](Set-CurrentTickerIndex 3)
   if($script:TickerCurrentItem.PartIndex -ne 4 -or -not (Test-Path $script:TickerCurrentHistoryPath)){throw 'Shared current item metadata failed'}
-  Write-Host 'PASS: syntax, shared HTML engine, calibrated speeds, 4~7 parts, strict briefing filter, whole/part exclusions, 8-part fixture, sequential, random no-repeat, shared metadata'
+  Write-Host 'PASS: syntax, shared HTML engine, calibrated speeds, 5~7 structural parts, strict briefing filter, whole/part exclusions, 8-part fixture, sequential, random no-repeat, shared metadata'
 } finally {Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue}
 
 # Recent-N rolling window regression: seven valid briefings with N=6 must
-# expose exactly the newest six and all of their four parts.
+# expose exactly the newest six and all of their five parts.
 $rollTemp=Join-Path ([IO.Path]::GetTempPath()) ('NonoRollingTest_'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $rollTemp | Out-Null
 try{
   $script:HistoryDir=$rollTemp
   $script:S=[pscustomobject]@{TickerSourceMode='Recent';TickerBriefingCount=6;TickerOrderMode='Random'}
   1..7 | ForEach-Object {
-    $i=$_;$raw="🎮 R$i-1`n🛒 R$i-2`n🔥 R$i-3`n▶ R$i-4"
+    $i=$_;$raw="🎮 R$i-1`n🛒 R$i-2`n🔥 R$i-3`n▶ R$i-4`n📈 R$i-5"
     [ordered]@{capturedAt=(Get-Date).AddMinutes($i).ToString('o');kind='regular-briefing';hash=('R'+$i);summary=@($raw -split "`n");raw=$raw} | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $rollTemp ("R{0}.json" -f $i)) -Encoding UTF8
   }
   $items=@(Get-BriefingTickerItems)
-  if($items.Count -ne 24){throw "Recent 6 rolling pool expected 24 parts, got $($items.Count)"}
-  if(@($items | Where-Object {$_.Text -like '🎮 R1-*' -or $_.Text -like '🛒 R1-*' -or $_.Text -like '🔥 R1-*' -or $_.Text -like '▶ R1-*'}).Count -ne 0){throw 'Oldest seventh briefing remained inside recent-6 pool'}
+  if($items.Count -ne 30){throw "Recent 6 rolling pool expected 30 parts, got $($items.Count)"}
+  if(@($items | Where-Object {$_.Text -like '🎮 R1-*' -or $_.Text -like '🛒 R1-*' -or $_.Text -like '🔥 R1-*' -or $_.Text -like '▶ R1-*' -or $_.Text -like '📈 R1-*'}).Count -ne 0){throw 'Oldest seventh briefing remained inside recent-6 pool'}
   if(@($items | Where-Object {[string]$_.Text -match '\[정기브리핑\]'}).Count -gt 0){throw 'Briefing marker leaked into ticker copy'}
   Write-Host 'PASS: recent-N rolling pool and marker-hidden presentation'
 } finally {Remove-Item $rollTemp -Recurse -Force -ErrorAction SilentlyContinue}
