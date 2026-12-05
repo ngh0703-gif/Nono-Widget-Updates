@@ -245,19 +245,18 @@ class TickerContractTests(unittest.TestCase):
         self.assertRegex(SOURCE, r"\$selected=@\(\$entries \| Select-Object -First \$n\)")
         self.assertIn("TickerBriefingCount", SOURCE)
 
-    def test_docked_resize_snaps_adjacent_and_drag_can_undock(self):
+    def test_docked_resize_snaps_inside_taskbar_and_drag_can_undock(self):
         auto = re.search(r"function Update-TickerAutoDockState.*?function Ensure-TickerMiniWindow", SOURCE, re.S)
         self.assertIsNotNone(auto)
         body = auto.group(0)
         self.assertIn("$dock=$task.Contains($cur)", body)
         self.assertNotIn("$task.Contains([System.Drawing.Point]::new($cx,$cy))", body)
         self.assertIn("Get-NonoPseudoDockBounds", SOURCE)
-        self.assertIn("$gap=2", SOURCE)
-        self.assertIn("$y=$Task.Top-$h-$gap", SOURCE)
-        self.assertIn("$y=$Task.Bottom+$gap", SOURCE)
-        self.assertIn("$x=$Task.Right+$gap", SOURCE)
-        self.assertIn("$x=$Task.Left-$w-$gap", SOURCE)
-        self.assertNotIn("($Task.Height-$h)/2.0", SOURCE)
+        self.assertIn("($Task.Height-$h)/2.0", SOURCE)
+        self.assertIn("($Task.Width-$w)/2.0", SOURCE)
+        self.assertNotIn("$gap=2", SOURCE)
+        self.assertNotIn("$y=$Task.Top-$h-$gap", SOURCE)
+        self.assertNotIn("$x=$Task.Right+$gap", SOURCE)
 
 
     def test_tray_notification_contract_and_alert_path_alive(self):
