@@ -1009,6 +1009,7 @@ function Exit-NonoWidget {
     try { if($null -ne $script:MainTimer){ $script:MainTimer.Stop() } } catch {}
     try { if($null -ne $script:TickerMiniOcclusionTimer){ $script:TickerMiniOcclusionTimer.Stop(); $script:TickerMiniOcclusionTimer.Dispose(); $script:TickerMiniOcclusionTimer=$null } } catch {}
     try { if($null -ne $script:TickerMiniZRepairTimer){ $script:TickerMiniZRepairTimer.Stop(); $script:TickerMiniZRepairTimer.Dispose(); $script:TickerMiniZRepairTimer=$null } } catch {}
+    try { if($null -ne $script:TickerMiniTaskbarChildVerifyTimer){ $script:TickerMiniTaskbarChildVerifyTimer.Stop(); $script:TickerMiniTaskbarChildVerifyTimer.Dispose(); $script:TickerMiniTaskbarChildVerifyTimer=$null } } catch {}
     try { if($null -ne $script:SettingsSaveTimer){$script:SettingsSaveTimer.Stop();$script:SettingsSaveTimer.Dispose();$script:SettingsSaveTimer=$null} } catch {}
     try { if($null -ne $script:TickerTimer){ $script:TickerTimer.Stop(); $script:TickerTimer.Dispose(); $script:TickerTimer=$null } } catch {}
     try { Stop-HistoryRecovery 'exit' } catch {}
@@ -5663,6 +5664,9 @@ function Show-NonoDiagnostics {
 - 마지막 Resize: $($script:TickerMiniLastResize)
 - 마지막 Dock: $($script:TickerMiniLastDock)
 - 마지막 Overlay: $($script:TickerMiniLastOverlay)
+- Taskbar child: $($script:TickerMiniTaskbarChild)
+- Taskbar child 비활성화(세션): $($script:TickerMiniTaskbarChildDisabled)
+- 마지막 Taskbar child: $($script:TickerMiniLastTaskbarChild)
 - Overlay 실제 가림 복구: $($script:TickerMiniZRepairCount)회
 - 마지막 Overlay 복구: $(Format-NonoDiagTime $script:TickerMiniLastZRepairAt)
 - 마지막 Undock: $($script:TickerMiniLastUndock)
@@ -6970,7 +6974,11 @@ function Apply-MiniTickerVisuals {
         $theme=Current-Theme
         if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){
             $script:TickerMiniForm.BackColor=C $theme.Head
-            $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+            if($script:TickerMiniTaskbarChild){
+                $script:TickerMiniForm.Opacity=1.0
+            }else{
+                $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+            }
         }
         if($null -ne $script:TickerMiniStage -and -not $script:TickerMiniStage.IsDisposed){
             $script:TickerMiniStage.BackColor=C $theme.Head
@@ -7070,6 +7078,147 @@ function Save-TickerMiniGeometry {
     }catch{}
 }
 
+function Restore-TickerMiniTopLevelVisuals {
+    try{
+        if($null -eq $script:TickerMiniForm -or $script:TickerMiniForm.IsDisposed){return}
+        $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+        $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
+        if($script:TickerMiniForm.TopMost -and $script:TickerMiniForm.Visible){
+            [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
+        }
+    }catch{}
+}
+
+function Detach-TickerMiniTaskbarChild([bool]$ShowWindow=$true,[string]$Reason='detach') {
+    try{
+        if($null -eq $script:TickerMiniForm -or $script:TickerMiniForm.IsDisposed){$script:TickerMiniTaskbarChild=$false;return $true}
+        $f=$script:TickerMiniForm
+        $isChild=$script:TickerMiniTaskbarChild
+        try{if([NonoNative]::IsTaskbarChildMinimal($f)){$isChild=$true}}catch{}
+        if(-not $isChild){$script:TickerMiniTaskbarChild=$false;return $true}
+
+        $rr=[NonoNative]::GetFormScreenRect($f)
+        if($rr.Width -le 0 -or $rr.Height -le 0){
+            $rr=[System.Drawing.Rectangle]::new([int]$script:S.TrayTickerX,[int]$script:S.TrayTickerY,[int]$script:S.TrayTickerWidth,[int]$script:S.TrayTickerHeight)
+        }
+        $ok=[NonoNative]::DetachTaskbarChildMinimal($f,$rr.Left,$rr.Top,$rr.Width,$rr.Height,$ShowWindow)
+        $script:TickerMiniTaskbarChild=$false
+        $script:TickerMiniLastTaskbarChild=('detach:'+ $Reason +':'+$ok+':'+(Get-Date).ToString('o'))
+        if($ShowWindow){Restore-TickerMiniTopLevelVisuals}
+        return $ok
+    }catch{
+        $script:TickerMiniTaskbarChild=$false
+        $script:TickerMiniLastError=('taskbar child detach: '+$_.Exception.Message)
+        Log ('taskbar child detach failed: '+$_.Exception.ToString())
+        return $false
+    }
+}
+
+function Invoke-TickerMiniTaskbarChildFallback([string]$Reason='verify-failed') {
+    try{
+        $script:TickerMiniTaskbarChildDisabled=$true
+        [void](Detach-TickerMiniTaskbarChild $true ('fallback-'+$Reason))
+        if($null -eq $script:TickerMiniForm -or $script:TickerMiniForm.IsDisposed){return}
+        $f=$script:TickerMiniForm
+        $wasTaskbarChild=$script:TickerMiniTaskbarChild
+        if($wasTaskbarChild){[void](Detach-TickerMiniTaskbarChild $true 'reset-size')}
+        $rr=[NonoNative]::GetFormScreenRect($f)
+        $task=[NonoNative]::GetTaskbarRect()
+        $snap=Get-NonoDockedBounds $task $rr
+        $script:TickerMiniGeometryInternal=$true
+        try{$f.SetBounds($snap.Left,$snap.Top,$snap.Width,$snap.Height)}finally{$script:TickerMiniGeometryInternal=$false}
+        Set-TickerMiniState 'Docked' ('taskbar-child-fallback-'+$Reason)
+        $script:TickerMiniRecoveryCount++
+        $script:TickerMiniLastError=('taskbar child fallback: '+$Reason)
+        Restore-TickerMiniTopLevelVisuals
+        Save-TickerMiniGeometry
+        Log ('taskbar child fallback -> Docked reason='+$Reason)
+    }catch{
+        $script:TickerMiniLastError=('taskbar child fallback failed: '+$_.Exception.Message)
+        Log ('taskbar child fallback failed: '+$_.Exception.ToString())
+    }
+}
+
+function Start-TickerMiniTaskbarChildVerify {
+    try{
+        if($null -eq $script:TickerMiniTaskbarChildVerifyTimer){
+            $script:TickerMiniTaskbarChildVerifyTimer=New-Object System.Windows.Forms.Timer
+            $script:TickerMiniTaskbarChildVerifyTimer.Interval=250
+            $script:TickerMiniTaskbarChildVerifyTimer.Add_Tick({
+                try{
+                    if(-not $script:TickerMiniTaskbarChild -or
+                       $null -eq $script:TickerMiniForm -or
+                       $script:TickerMiniForm.IsDisposed -or
+                       $script:TickerMiniState -ne 'Overlay'){
+                        $script:TickerMiniTaskbarChildVerifyTimer.Stop()
+                        return
+                    }
+
+                    if([NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
+                        $script:TickerMiniTaskbarChildVerifyTimer.Stop()
+                        $script:TickerMiniTaskbarChildVerifyAttempts=0
+                        $script:TickerMiniLastTaskbarChild=('verified:'+(Get-Date).ToString('o'))
+                        return
+                    }
+
+                    $script:TickerMiniTaskbarChildVerifyAttempts++
+                    [void][NonoNative]::RaiseTaskbarChildMinimal($script:TickerMiniForm)
+                    if($script:TickerMiniTaskbarChildVerifyAttempts -ge 2){
+                        $script:TickerMiniTaskbarChildVerifyTimer.Stop()
+                        Invoke-TickerMiniTaskbarChildFallback 'not-hit-test-visible'
+                    }
+                }catch{
+                    try{$script:TickerMiniTaskbarChildVerifyTimer.Stop()}catch{}
+                    Invoke-TickerMiniTaskbarChildFallback 'verify-exception'
+                }
+            })
+        }
+        $script:TickerMiniTaskbarChildVerifyAttempts=0
+        $script:TickerMiniTaskbarChildVerifyTimer.Stop()
+        $script:TickerMiniTaskbarChildVerifyTimer.Start()
+    }catch{Invoke-TickerMiniTaskbarChildFallback 'verify-start-failed'}
+}
+
+function Attach-TickerMiniTaskbarChild([string]$Reason='overlay') {
+    try{
+        if($script:TickerMiniTaskbarChildDisabled){return $false}
+        if([string]$script:S.TrayTickerMode -ne 'Overlay' -or $script:TickerMiniState -ne 'Overlay'){return $false}
+        if($null -eq $script:TickerMiniForm -or $script:TickerMiniForm.IsDisposed -or -not $script:TickerMiniForm.Visible){return $false}
+        $f=$script:TickerMiniForm
+
+        if([NonoNative]::IsTaskbarChildMinimal($f)){
+            $script:TickerMiniTaskbarChild=$true
+            [void][NonoNative]::RaiseTaskbarChildMinimal($f)
+            return $true
+        }
+
+        $rr=[NonoNative]::GetFormScreenRect($f)
+        $task=[NonoNative]::GetTaskbarRect()
+        if($task.Width -le 0 -or $task.Height -le 0){Invoke-TickerMiniTaskbarChildFallback 'taskbar-missing';return $false}
+        $snap=Get-NonoOverlayBounds $task $rr
+
+        # Opacity<100 makes WinForms add WS_EX_LAYERED.  The old v1.4.10 path
+        # explicitly layered the taskbar child and could become invisible under
+        # the Win11 composition bridge.  True child-host mode always uses 100%.
+        $f.TopMost=$false
+        $f.Opacity=1.0
+        $ok=[NonoNative]::AttachTaskbarChildMinimal($f,$snap.Left,$snap.Top,$snap.Width,$snap.Height)
+        if(-not $ok){Invoke-TickerMiniTaskbarChildFallback 'attach-failed';return $false}
+
+        $script:TickerMiniTaskbarChild=$true
+        $script:TickerMiniLastTaskbarChild=('attach:'+ $Reason +':'+(Get-Date).ToString('o'))
+        Save-TickerMiniGeometry
+        Start-TickerMiniTaskbarChildVerify
+        Log ('taskbar child attached minimal reason='+$Reason)
+        return $true
+    }catch{
+        $script:TickerMiniLastError=('taskbar child attach: '+$_.Exception.Message)
+        Log ('taskbar child attach failed: '+$_.Exception.ToString())
+        Invoke-TickerMiniTaskbarChildFallback 'attach-exception'
+        return $false
+    }
+}
+
 function Refresh-TickerMiniTaskbarPlacement([string]$Reason='shell-geometry-change') {
     try{
         if(-not (Test-TickerMiniShown)){return}
@@ -7077,26 +7226,37 @@ function Refresh-TickerMiniTaskbarPlacement([string]$Reason='shell-geometry-chan
         $f=$script:TickerMiniForm
         $rr=[NonoNative]::GetFormScreenRect($f)
         $task=[NonoNative]::GetTaskbarRect()
-        $wantOverlay=([string]$script:S.TrayTickerMode -eq 'Overlay')
+        $wantOverlay=([string]$script:S.TrayTickerMode -eq 'Overlay' -and -not $script:TickerMiniTaskbarChildDisabled)
         $next=$null
         $nextState='Docked'
+
         if($wantOverlay -and $task.Width -gt 0 -and $task.Height -gt 0){
             $next=Get-NonoOverlayBounds $task $rr
             $nextState='Overlay'
         }else{
             $next=Get-NonoDockedBounds $task $rr
-            if($wantOverlay){
+            if([string]$script:S.TrayTickerMode -eq 'Overlay' -and -not $script:TickerMiniTaskbarChildDisabled){
                 $script:TickerMiniRecoveryCount++
                 $script:TickerMiniLastError='overlay fallback: taskbar rectangle unavailable'
-                Log 'mini ticker overlay fell back above taskbar: rectangle unavailable'
             }
         }
-        $script:TickerMiniGeometryInternal=$true
-        try{$f.SetBounds($next.Left,$next.Top,$next.Width,$next.Height)}finally{$script:TickerMiniGeometryInternal=$false}
+
+        if($script:TickerMiniTaskbarChild -and $nextState -eq 'Overlay'){
+            [void][NonoNative]::PositionTaskbarChildMinimal($f,$next.Left,$next.Top,$next.Width,$next.Height)
+            [void][NonoNative]::RaiseTaskbarChildMinimal($f)
+        }else{
+            if($script:TickerMiniTaskbarChild){[void](Detach-TickerMiniTaskbarChild $true 'refresh-leave-overlay')}
+            $script:TickerMiniGeometryInternal=$true
+            try{$f.SetBounds($next.Left,$next.Top,$next.Width,$next.Height)}finally{$script:TickerMiniGeometryInternal=$false}
+        }
+
         Set-TickerMiniState $nextState $Reason
-        if($nextState -eq 'Overlay'){$script:TickerMiniLastOverlay=(Get-Date).ToString('o')}
-        $f.TopMost=([bool]$script:S.TrayTickerTopMost -or $nextState -eq 'Overlay')
-        if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
+        if($nextState -eq 'Overlay'){
+            $script:TickerMiniLastOverlay=(Get-Date).ToString('o')
+            if(-not $script:TickerMiniTaskbarChild){[void](Attach-TickerMiniTaskbarChild $Reason)}
+        }else{
+            Restore-TickerMiniTopLevelVisuals
+        }
         Save-TickerMiniGeometry
     }catch{
         $script:TickerMiniLastError=('shell placement: '+$_.Exception.Message)
@@ -7129,6 +7289,8 @@ function Update-TickerAutoDockState([bool]$FromPointer=$false,[bool]$Persist=$tr
     try{
         if($null -eq $script:TickerMiniForm -or $script:TickerMiniForm.IsDisposed){return}
         $f=$script:TickerMiniForm
+        if($script:TickerMiniTaskbarChild){[void](Detach-TickerMiniTaskbarChild $true 'autodock-evaluate')}
+
         $rr=[NonoNative]::GetFormScreenRect($f)
         if($rr.Width -le 0 -or $rr.Height -le 0){return}
         $task=[NonoNative]::GetTaskbarRect()
@@ -7139,35 +7301,34 @@ function Update-TickerAutoDockState([bool]$FromPointer=$false,[bool]$Persist=$tr
 
         if($dock -and $mode -ne 'Floating'){
             $targetState='Docked'
-            if($mode -eq 'Overlay' -and $task.Width -gt 0 -and $task.Height -gt 0){
+            if($mode -eq 'Overlay' -and -not $script:TickerMiniTaskbarChildDisabled -and $task.Width -gt 0 -and $task.Height -gt 0){
                 $snap=Get-NonoOverlayBounds $task $rr
                 $targetState='Overlay'
             }else{
                 $snap=Get-NonoDockedBounds $task $rr
-                if($mode -eq 'Overlay'){
-                    $script:TickerMiniRecoveryCount++
-                    $script:TickerMiniLastError='overlay fallback: taskbar rectangle unavailable'
-                }
             }
             $script:TickerMiniGeometryInternal=$true
             try{$f.SetBounds($snap.Left,$snap.Top,$snap.Width,$snap.Height)}finally{$script:TickerMiniGeometryInternal=$false}
             Set-TickerMiniState $targetState 'geometry-near-taskbar'
             $script:TickerMiniLastDock=(Get-Date).ToString('o')
-            if($targetState -eq 'Overlay'){$script:TickerMiniLastOverlay=(Get-Date).ToString('o')}
+            if($targetState -eq 'Overlay'){
+                $script:TickerMiniLastOverlay=(Get-Date).ToString('o')
+                if($f.Visible){[void](Attach-TickerMiniTaskbarChild 'geometry-near-taskbar')}
+            }else{
+                Restore-TickerMiniTopLevelVisuals
+            }
         }else{
             Set-TickerMiniState 'Floating' 'geometry-away-from-taskbar'
+            Restore-TickerMiniTopLevelVisuals
             if($wasDocked){$script:TickerMiniLastUndock=(Get-Date).ToString('o')}
         }
-
-        $f.TopMost=([bool]$script:S.TrayTickerTopMost -or $script:TickerMiniState -eq 'Overlay')
-        if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
 
         Save-TickerMiniGeometry
         if($Persist){Save-Settings}
     }catch{
         $script:TickerMiniLastError=('dock decision: '+$_.Exception.Message)
         Set-TickerMiniState 'Error' 'dock-decision-failed'
-        Log ('ticker top-level dock decision failed: '+$_.Exception.ToString())
+        Log ('ticker dock decision failed: '+$_.Exception.ToString())
     }
 }
 
@@ -7175,6 +7336,7 @@ function Invoke-TickerMiniMove {
     if(-not (Test-TickerMiniShown)){return}
     try{
         $script:TickerMiniStateBeforeGeometry=if($script:TickerMiniState -eq 'Overlay'){'Overlay'}elseif($script:TickerMiniState -eq 'Docked'){'Docked'}else{'Floating'}
+        if($script:TickerMiniTaskbarChild){[void](Detach-TickerMiniTaskbarChild $true 'begin-move')}
         Set-TickerMiniState 'Moving' 'user-drag'
         [NonoNative]::BeginMove($script:TickerMiniForm)
         if($script:TickerMiniState -eq 'Moving'){Update-TickerAutoDockState $true $true}
@@ -7190,6 +7352,7 @@ function Invoke-TickerMiniResize {
     if(-not (Test-TickerMiniShown)){return}
     try{
         $script:TickerMiniStateBeforeGeometry=if($script:TickerMiniState -eq 'Overlay'){'Overlay'}elseif($script:TickerMiniState -eq 'Docked'){'Docked'}else{'Floating'}
+        if($script:TickerMiniTaskbarChild){[void](Detach-TickerMiniTaskbarChild $true 'begin-resize')}
         Set-TickerMiniState 'Resizing' 'user-resize'
         [NonoNative]::BeginResize($script:TickerMiniForm,17)
         if($script:TickerMiniState -eq 'Resizing'){Update-TickerAutoDockState $true $true}
@@ -7219,6 +7382,9 @@ function Reset-TickerMiniDefaultSize {
             }
             $script:TickerMiniGeometryInternal=$true
             try{$f.SetBounds($snap.Left,$snap.Top,$snap.Width,$snap.Height)}finally{$script:TickerMiniGeometryInternal=$false}
+        }
+        if($script:TickerMiniState -eq 'Overlay' -and [string]$script:S.TrayTickerMode -eq 'Overlay' -and -not $script:TickerMiniTaskbarChildDisabled){
+            [void](Attach-TickerMiniTaskbarChild 'reset-size')
         }
         Save-TickerMiniGeometry
         Save-Settings
@@ -7393,15 +7559,13 @@ function Position-TickerMiniWindow {
     $intended=[System.Drawing.Rectangle]::new([int]$x,[int]$y,[int]$w,[int]$h)
     $task=[NonoNative]::GetTaskbarRect()
     $mode=[string]$script:S.TrayTickerMode
-    if($mode -eq 'Overlay' -and $task.Width -gt 0 -and $task.Height -gt 0){
+    if($mode -eq 'Overlay' -and -not $script:TickerMiniTaskbarChildDisabled -and $task.Width -gt 0 -and $task.Height -gt 0){
         $intended=Get-NonoOverlayBounds $task $intended
-        Set-TickerMiniState 'Overlay' 'restore-taskbar-overlay'
+        Set-TickerMiniState 'Overlay' 'restore-taskbar-overlay-child'
         $script:TickerMiniLastOverlay=(Get-Date).ToString('o')
     }elseif($mode -eq 'Overlay'){
         $intended=Get-NonoDockedBounds $task $intended
-        Set-TickerMiniState 'Docked' 'overlay-fallback-taskbar-unavailable'
-        $script:TickerMiniRecoveryCount++
-        $script:TickerMiniLastError='overlay fallback: taskbar rectangle unavailable'
+        Set-TickerMiniState 'Docked' 'overlay-child-fallback'
         $script:TickerMiniLastDock=(Get-Date).ToString('o')
     }elseif($mode -eq 'Floating'){
         Set-TickerMiniState 'Floating' 'restore-explicit-floating'
@@ -7418,8 +7582,13 @@ function Position-TickerMiniWindow {
 
     $script:TickerMiniGeometryInternal=$true
     try{$f.SetBounds($intended.Left,$intended.Top,$intended.Width,$intended.Height)}finally{$script:TickerMiniGeometryInternal=$false}
-    $f.TopMost=([bool]$script:S.TrayTickerTopMost -or $script:TickerMiniState -eq 'Overlay')
-    $f.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+    if($script:TickerMiniState -eq 'Overlay'){
+        $f.TopMost=$false
+        $f.Opacity=1.0
+    }else{
+        $f.TopMost=[bool]$script:S.TrayTickerTopMost
+        $f.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+    }
     Save-TickerMiniGeometry
 }
 
@@ -7432,7 +7601,11 @@ function Show-TickerMiniWindow([string]$Reason='tray-main-hidden') {
         if(-not $script:TickerMiniForm.Visible){$script:TickerMiniForm.Show()}
         $script:TickerMiniForm.PerformLayout()
         Apply-MiniTickerVisuals
-        if($script:TickerMiniForm.TopMost){[NonoNative]::KeepTopMostNoActivate($script:TickerMiniForm)}
+        if($script:TickerMiniState -eq 'Overlay' -and -not $script:TickerMiniTaskbarChildDisabled){
+            [void](Attach-TickerMiniTaskbarChild $Reason)
+        }elseif($script:TickerMiniForm.TopMost){
+            [NonoNative]::KeepTopMostNoActivate($script:TickerMiniForm)
+        }
         Start-MiniTickerAnimation
         Log ('mini ticker shown state='+$script:TickerMiniState+' reason='+$Reason)
     }catch{
@@ -7449,6 +7622,8 @@ function Hide-TickerMiniWindow([string]$Reason='unspecified') {
     Set-TickerMiniState 'Hidden' $Reason
     try{if($null -ne $script:TickerMiniShellRefreshTimer){$script:TickerMiniShellRefreshTimer.Stop()}}catch{}
     try{if($null -ne $script:TickerMiniZRepairTimer){$script:TickerMiniZRepairTimer.Stop()}}catch{}
+    try{if($null -ne $script:TickerMiniTaskbarChildVerifyTimer){$script:TickerMiniTaskbarChildVerifyTimer.Stop()}}catch{}
+    try{if($script:TickerMiniTaskbarChild){[void](Detach-TickerMiniTaskbarChild $false 'hide')}}catch{}
     try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
     Stop-MiniTickerAnimation
     try{
@@ -8213,7 +8388,7 @@ function Show-Settings {
     $TrayTickerPanel.Controls.Add($PauseHoverCheck,1,1)
 
     $TrayHelp=New-Object System.Windows.Forms.Label
-    $TrayHelp.Text='점=이동 · 더블클릭=기본크기 · Overlay도 Shell 자식화 없이 시각적으로만 겹침 · 우하단=크기조절'
+    $TrayHelp.Text='점=이동 · 더블클릭=기본크기 · Overlay는 실제 작업표시줄 child로 통합(안정성 우선, 투명도 100%) · 실패 시 바로 위로 자동 폴백 · 우하단=크기조절'
     $TrayHelp.Dock=[System.Windows.Forms.DockStyle]::Fill
     $TrayHelp.AutoSize=$false
     $TrayHelp.Padding=New-Object System.Windows.Forms.Padding(0,4,0,0)
@@ -8544,6 +8719,7 @@ $script:TickerMiniOcclusionTimer.Add_Tick({
     try{
         $active=([string]$script:S.TrayTickerMode -eq 'Overlay' -and
                  $script:TickerMiniState -eq 'Overlay' -and
+                 -not $script:TickerMiniTaskbarChild -and
                  (Test-TickerMiniShown))
         if(-not $active){
             if($script:TickerMiniZRepairTimer.Enabled){$script:TickerMiniZRepairTimer.Stop()}
