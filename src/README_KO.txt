@@ -1,4 +1,14 @@
-노노 위젯 v1.4.13 — 플로팅 전광판 안정성 전면 재설계
+노노 위젯 v1.4.14 — 독립 top-level 작업표시줄 Overlay 모드
+
+v1.4.14 주요 변경
+- v1.4.13 플로팅 구조를 유지한 채 작업표시줄 위에 시각적으로 겹치는 Overlay 선택 추가
+- 설정에서 작업표시줄 바로 위 / 작업표시줄 위에 겹쳐 표시 / 일반 플로팅 선택
+- Overlay도 SetParent나 WS_CHILD 없이 동일한 NoActivate top-level 창 사용
+- 화면 설정 변경과 Explorer 작업표시줄 재생성 메시지에만 이벤트 기반 위치 재계산
+- 작업표시줄 rectangle을 얻지 못하면 기존의 바로 위 Docked 위치로 자동 폴백
+- 상시 polling 및 반복 TopMost 재삽입 없음
+
+v1.4.13 — 플로팅 전광판 안정성 전면 재설계
 
 v1.4.13 주요 변경
 - 플로팅 전광판을 작업표시줄 자식 창이 아닌 독립 NoActivate top-level 창으로 교체

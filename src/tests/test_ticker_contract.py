@@ -107,8 +107,9 @@ class TickerContractTests(unittest.TestCase):
     def test_taskbar_docking_uses_independent_top_level_state_machine(self):
         self.assertIn("TrayTickerMode = 'AutoDock'", SOURCE)
         self.assertIn("function Set-TickerMiniState", SOURCE)
-        self.assertIn("@('Hidden','Floating','Docked','Moving','Resizing','Error')", SOURCE)
+        self.assertIn("@('Hidden','Floating','Docked','Overlay','Moving','Resizing','Error')", SOURCE)
         self.assertIn("function Get-NonoDockedBounds", SOURCE)
+        self.assertIn("function Get-NonoOverlayBounds", SOURCE)
         self.assertIn("function Test-NonoTickerNearTaskbar", SOURCE)
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
         self.assertIn("$Task.Top-$h", SOURCE)
@@ -261,7 +262,8 @@ class TickerContractTests(unittest.TestCase):
         body = auto.group(0)
         self.assertIn("Test-NonoTickerNearTaskbar", body)
         self.assertIn("Get-NonoDockedBounds", body)
-        self.assertIn("Set-TickerMiniState 'Docked'", body)
+        self.assertIn("$targetState='Docked'", body)
+        self.assertIn("Set-TickerMiniState $targetState", body)
         self.assertIn("Set-TickerMiniState 'Floating'", body)
         self.assertIn("$Task.Top-$h", SOURCE)
         self.assertIn("$Task.Left-$w", SOURCE)
@@ -365,7 +367,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.13'", SOURCE)
+        self.assertIn("Trace 'START 1.4.14'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -556,6 +558,24 @@ class TickerContractTests(unittest.TestCase):
         ):
             self.assertNotIn(token, SOURCE)
 
+    def test_v1414_overlay_is_visual_top_level_and_event_driven(self):
+        for token in (
+            "function Get-NonoOverlayBounds",
+            "Set-TickerMiniState 'Overlay'",
+            "'작업표시줄 바로 위','작업표시줄 위에 겹쳐 표시','일반 플로팅'",
+            "TaskbarCreatedMessage",
+            "WM_DISPLAYCHANGE",
+            "WM_SETTINGCHANGE",
+            "function Schedule-TickerMiniTaskbarRefresh",
+            "shell-event-delayed-once",
+            "overlay fallback: taskbar rectangle unavailable",
+        ):
+            self.assertIn(token, SOURCE)
+        self.assertIn("$script:TickerMiniShellRefreshTimer.Stop()", SOURCE)
+        self.assertNotIn("$timer.Interval=750", SOURCE)
+        for legacy in ("SetParent(", "WS_CHILD", "AttachChildToTaskbar", "SetWinEventHook"):
+            self.assertNotIn(legacy, SOURCE)
+
 
     def test_release_version_matches_windows_preflight_contract(self):
         app = re.search(r"\$script:AppVersion='([^']+)'", SOURCE)
@@ -588,7 +608,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.13'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.14'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

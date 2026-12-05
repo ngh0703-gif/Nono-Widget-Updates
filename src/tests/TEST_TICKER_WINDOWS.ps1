@@ -12,7 +12,8 @@ $needed=@(
   'Test-NonoLeadingPartMarker','Test-NonoBriefingContent','Test-HistoryRecordRegularBriefing','Get-HistoryTickerExcludedParts','Get-HistoryTickerSummaryLines','Get-BriefingTickerItems',
   'Get-TickerSpeedValues','Get-NextTickerIndex','Set-CurrentTickerIndex','Fill-HistoryBoardGrid',
   'Get-NonoHash','Get-NonoEventKey','Test-AndRememberNonoEvent','Test-HistoryMatch','Save-HistoryEntry',
-  'Test-AlertKeywordMatch','Set-HistoryTickerExcludedParts','Set-HistoryTickerWholeExcluded','Set-HistoryMainExcluded','Get-LatestActiveBriefingRecord'
+  'Test-AlertKeywordMatch','Set-HistoryTickerExcludedParts','Set-HistoryTickerWholeExcluded','Set-HistoryMainExcluded','Get-LatestActiveBriefingRecord',
+  'Get-NonoOverlayBounds'
 )
 $functions=$ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$true)
 foreach($name in $needed){
@@ -21,6 +22,13 @@ foreach($name in $needed){
   Invoke-Expression $fn.Extent.Text
 }
 function Log([string]$Text){}
+
+$overlayTask=[System.Drawing.Rectangle]::new(0,1040,1920,40)
+$overlayCurrent=[System.Drawing.Rectangle]::new(1180,980,620,38)
+$overlayResult=Get-NonoOverlayBounds $overlayTask $overlayCurrent
+if($overlayResult.X -ne 1180 -or $overlayResult.Y -ne 1041 -or $overlayResult.Width -ne 620 -or $overlayResult.Height -ne 38){
+  throw "Horizontal overlay geometry mismatch: $overlayResult"
+}
 
 # This calls the production splitter extracted from NonoWidget.ps1.  Keep the
 # explicit marker list identical to the WebView2 JavaScript marker contract.
@@ -67,13 +75,17 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.13 replaces every Shell_TrayWnd child/owner path with one independent
-# no-activate top-level window and one authoritative state machine.
+# v1.4.14 keeps the v1.4.13 independent top-level window and adds only a
+# geometry-based visual taskbar overlay mode.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
-if($sourceText -notmatch "@\('Hidden','Floating','Docked','Moving','Resizing','Error'\)"){throw 'Mini ticker states incomplete'}
+if($sourceText -notmatch "@\('Hidden','Floating','Docked','Overlay','Moving','Resizing','Error'\)"){throw 'Mini ticker states incomplete'}
 if($sourceText -notmatch 'function Test-TickerMiniShown'){throw 'Mini ticker visibility helper missing'}
 if($sourceText -notmatch 'function Get-NonoDockedBounds'){throw 'Taskbar-adjacent geometry helper missing'}
+if($sourceText -notmatch 'function Get-NonoOverlayBounds'){throw 'Taskbar overlay geometry helper missing'}
+if($sourceText -notmatch "'작업표시줄 위에 겹쳐 표시'"){throw 'Overlay settings choice missing'}
+if($sourceText -notmatch 'TaskbarCreatedMessage'){throw 'Event-driven Explorer recreation handling missing'}
+if($sourceText -notmatch 'Schedule-TickerMiniTaskbarRefresh'){throw 'One-shot shell geometry refresh missing'}
 if($sourceText -notmatch 'function Test-NonoTickerNearTaskbar'){throw 'Taskbar snap detector missing'}
 if($sourceText -notmatch 'function Update-TickerAutoDockState'){throw 'AutoDock state handler missing'}
 if($sourceText -notmatch 'function Invoke-TickerMiniMove' -or $sourceText -notmatch 'function Invoke-TickerMiniResize'){throw 'Top-level move/resize handlers missing'}
@@ -100,7 +112,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.13'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.14'"){throw 'v1.4.14 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -110,7 +122,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.13'''){throw 'v1.4.13 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.14'''){throw 'v1.4.14 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
