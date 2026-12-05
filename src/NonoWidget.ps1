@@ -374,8 +374,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.14'
-$script:AppVersion='1.4.14'
+Trace 'START 1.4.15'
+$script:AppVersion='1.4.15'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
