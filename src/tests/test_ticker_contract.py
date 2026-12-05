@@ -550,7 +550,7 @@ class TickerContractTests(unittest.TestCase):
             "DetachChildFromTaskbar",
             "SetLayeredWindowAttributes",
             "WS_EX_LAYERED",
-            "taskbar-popup-host-rebound",
+            "taskbar-child-host-rebound",
             "taskbar child layered attach ok",
             "function Test-NonoTickerRectOnTaskbar",
             "dock-state migrated from saved rect",
