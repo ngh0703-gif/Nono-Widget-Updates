@@ -124,12 +124,6 @@ public static class NonoNative
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
-
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
 
@@ -178,209 +172,6 @@ public static class NonoNative
         return Rectangle.Empty;
     }
 
-
-    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    private delegate void WinEventDelegate(
-        IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
-        int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr SetWinEventHook(
-        uint eventMin, uint eventMax, IntPtr hmodWinEventProc,
-        WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
-
-    [DllImport("user32.dll")]
-    private static extern bool UnhookWinEvent(IntPtr hWinEventHook);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-
-    private const uint EVENT_OBJECT_SHOW = 0x8002;
-    private const uint EVENT_OBJECT_HIDE = 0x8003;
-    private const uint EVENT_OBJECT_REORDER = 0x8004;
-    private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
-    private const uint GW_OWNER = 4;
-
-    private static IntPtr TaskbarWinEventHook = IntPtr.Zero;
-    private static WinEventDelegate TaskbarWinEventCallback = null;
-    private static WeakReference TaskbarTickerForm = null;
-    private static bool TaskbarOverflowOpen = false;
-    private static System.Windows.Forms.Timer TaskbarReassertTimer = null;
-
-    private static string GetWindowClass(IntPtr hwnd)
-    {
-        if (hwnd == IntPtr.Zero) return String.Empty;
-        var sb = new System.Text.StringBuilder(256);
-        return GetClassName(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : String.Empty;
-    }
-
-    private static bool IsTaskbarOverflowPopup(IntPtr hwnd)
-    {
-        if (hwnd == IntPtr.Zero) return false;
-        string cls = GetWindowClass(hwnd);
-
-        if (String.Equals(cls, "NotifyIconOverflowWindow", StringComparison.Ordinal) ||
-            String.Equals(cls, "TopLevelWindowForOverflowXamlIsland", StringComparison.Ordinal) ||
-            String.Equals(cls, "XamlExplorerHostIslandWindow", StringComparison.Ordinal))
-            return true;
-
-        if (String.Equals(cls, "Xaml_WindowedPopupClass", StringComparison.Ordinal))
-        {
-            IntPtr tray = FindWindow("Shell_TrayWnd", null);
-            if (tray == IntPtr.Zero) return true;
-            IntPtr owner = GetWindow(hwnd, GW_OWNER);
-            return owner == IntPtr.Zero || owner == tray;
-        }
-
-        return false;
-    }
-
-    private static void ScheduleTaskbarReassert(Form form, int delayMs)
-    {
-        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
-        try
-        {
-            form.BeginInvoke((MethodInvoker)delegate
-            {
-                try
-                {
-                    if (form.IsDisposed || !form.IsHandleCreated || !form.Visible) return;
-                    if (TaskbarReassertTimer != null)
-                    {
-                        try { TaskbarReassertTimer.Stop(); TaskbarReassertTimer.Dispose(); } catch { }
-                        TaskbarReassertTimer = null;
-                    }
-                    var timer = new System.Windows.Forms.Timer();
-                    timer.Interval = Math.Max(40, delayMs);
-                    TaskbarReassertTimer = timer;
-                    timer.Tick += delegate
-                    {
-                        try
-                        {
-                            timer.Stop();
-                            timer.Dispose();
-                            if (Object.ReferenceEquals(TaskbarReassertTimer, timer)) TaskbarReassertTimer = null;
-                            if (!TaskbarOverflowOpen && form != null && !form.IsDisposed && form.IsHandleCreated && form.Visible)
-                            {
-                                ReassertTopMostNoActivate(form);
-                                try
-                                {
-                                    form.Invalidate(true);
-                                    form.Update();
-                                }
-                                catch { }
-                            }
-                        }
-                        catch { }
-                    };
-                    timer.Start();
-                }
-                catch { }
-            });
-        }
-        catch { }
-    }
-
-    private static void OnTaskbarWinEvent(
-        IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
-        int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
-    {
-        WeakReference wr = TaskbarTickerForm;
-        if (wr == null || !wr.IsAlive) return;
-        Form form = wr.Target as Form;
-        if (form == null || form.IsDisposed || !form.IsHandleCreated || !form.Visible) return;
-
-        try
-        {
-            bool isFlyout = IsTaskbarOverflowPopup(hwnd);
-
-            if (eventType == EVENT_OBJECT_SHOW)
-            {
-                if (isFlyout)
-                {
-                    TaskbarOverflowOpen = true;
-
-                    // Cancel any delayed raise that was armed by an earlier shell
-                    // event. Never fight Explorer while the overflow flyout is open.
-                    try
-                    {
-                        if (TaskbarReassertTimer != null)
-                        {
-                            TaskbarReassertTimer.Stop();
-                            TaskbarReassertTimer.Dispose();
-                            TaskbarReassertTimer = null;
-                        }
-                    }
-                    catch { }
-                }
-                return;
-            }
-
-            if (eventType == EVENT_OBJECT_HIDE)
-            {
-                if (isFlyout || TaskbarOverflowOpen)
-                {
-                    TaskbarOverflowOpen = false;
-
-                    // Explorer performs another taskbar z-order/layout pass after
-                    // the flyout closes. Wait until that pass has settled.
-                    ScheduleTaskbarReassert(form, 260);
-                }
-                return;
-            }
-
-            if (eventType == EVENT_OBJECT_REORDER)
-            {
-                if (TaskbarOverflowOpen) return;
-
-                // Explorer/taskbar rebuilds can put the pseudo-docked ticker
-                // behind Shell_TrayWnd. One delayed raise is enough; no polling.
-                ScheduleTaskbarReassert(form, 320);
-            }
-        }
-        catch { }
-    }
-
-    public static bool StartTaskbarZOrderWatch(Form form)
-    {
-        StopTaskbarZOrderWatch();
-        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
-        IntPtr tray = FindWindow("Shell_TrayWnd", null);
-        if (tray == IntPtr.Zero) return false;
-        uint shellPid;
-        GetWindowThreadProcessId(tray, out shellPid);
-        if (shellPid == 0) return false;
-        TaskbarTickerForm = new WeakReference(form);
-        TaskbarOverflowOpen = false;
-        TaskbarWinEventCallback = new WinEventDelegate(OnTaskbarWinEvent);
-        TaskbarWinEventHook = SetWinEventHook(
-            EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER,
-            IntPtr.Zero, TaskbarWinEventCallback,
-            shellPid, 0, WINEVENT_OUTOFCONTEXT);
-        return TaskbarWinEventHook != IntPtr.Zero;
-    }
-
-    public static void StopTaskbarZOrderWatch()
-    {
-        if (TaskbarWinEventHook != IntPtr.Zero)
-        {
-            try { UnhookWinEvent(TaskbarWinEventHook); } catch { }
-            TaskbarWinEventHook = IntPtr.Zero;
-        }
-        TaskbarTickerForm = null;
-        TaskbarWinEventCallback = null;
-        TaskbarOverflowOpen = false;
-        try
-        {
-            if (TaskbarReassertTimer != null)
-            {
-                TaskbarReassertTimer.Stop();
-                TaskbarReassertTimer.Dispose();
-                TaskbarReassertTimer = null;
-            }
-        }
-        catch { }
-    }
 
 
     public static Rectangle GetFormScreenRect(Form form)
@@ -467,8 +258,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.0'
-$script:AppVersion='1.4.0'
+Trace 'START 1.4.1'
+$script:AppVersion='1.4.1'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -943,9 +734,7 @@ function Exit-NonoWidget {
     try { if($null -ne $script:SettingsSaveTimer){$script:SettingsSaveTimer.Stop();$script:SettingsSaveTimer.Dispose();$script:SettingsSaveTimer=$null} } catch {}
     try { if($null -ne $script:TickerTimer){ $script:TickerTimer.Stop(); $script:TickerTimer.Dispose(); $script:TickerTimer=$null } } catch {}
     try { Stop-HistoryRecovery 'exit' } catch {}
-    try { Stop-MiniTickerAnimation } catch {}
-    try { [NonoNative]::StopTaskbarZOrderWatch() } catch {}
-    try { if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null} } catch {}
+    try { Stop-MiniTickerAnimation } catch {}    try { if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null} } catch {}
     try { if($null -ne $script:MainTickerRenderTimer){$script:MainTickerRenderTimer.Stop();$script:MainTickerRenderTimer.Dispose();$script:MainTickerRenderTimer=$null} } catch {}
     try { if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){ $script:TickerMiniForm.Hide(); $script:TickerMiniForm.Dispose() } } catch {}
     try { Close-DetailImmediate } catch {}
@@ -5556,7 +5345,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.4.0 진단
+노노 위젯 v1.4.1 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -6857,21 +6646,46 @@ function Apply-MiniTickerVisuals {
 }
 
 
-function Get-NonoPseudoDockBounds([System.Drawing.Rectangle]$Task,[System.Drawing.Rectangle]$Current) {
-    # Docked means visually inside the taskbar, while remaining an independent
-    # top-level tool window. Never parent/own it to Explorer.
+function Get-NonoEdgeDockBounds([System.Drawing.Rectangle]$Task,[System.Drawing.Rectangle]$Current) {
+    # Stable dock: keep the ticker as an independent top-level overlay just
+    # outside the Explorer taskbar surface. Windows 11 overflow/XAML flyouts
+    # can cover it temporarily, but cannot reparent/clip/kill it.
+    $center=[System.Drawing.Point]::new(
+        [int]($Task.Left+[Math]::Max(1,[int]($Task.Width/2))),
+        [int]($Task.Top+[Math]::Max(1,[int]($Task.Height/2)))
+    )
+    $screen=[System.Windows.Forms.Screen]::FromPoint($center)
+    $wa=$screen.WorkingArea
+    $sb=$screen.Bounds
+    $gap=2
+
     $horizontal=($Task.Width -ge $Task.Height)
     if($horizontal){
-        $w=[Math]::Max(220,[Math]::Min($Current.Width,$Task.Width))
-        $h=[Math]::Max(24,[Math]::Min($Current.Height,$Task.Height))
-        $x=[Math]::Max($Task.Left,[Math]::Min($Task.Right-$w,$Current.Left))
-        $y=$Task.Top+[int][Math]::Floor(($Task.Height-$h)/2.0)
+        $w=[Math]::Max(220,[Math]::Min($Current.Width,$wa.Width))
+        $h=[Math]::Max(24,[Math]::Min($Current.Height,[Math]::Max(24,$wa.Height)))
+        $x=[Math]::Max($wa.Left,[Math]::Min($wa.Right-$w,$Current.Left))
+
+        $taskAtBottom=($Task.Top -ge ($sb.Top+[int]($sb.Height/2)))
+        if($taskAtBottom){
+            $y=$Task.Top-$h-$gap
+        }else{
+            $y=$Task.Bottom+$gap
+        }
+        $y=[Math]::Max($wa.Top,[Math]::Min($wa.Bottom-$h,$y))
     }else{
-        $w=[Math]::Max(26,[Math]::Min($Current.Width,$Task.Width))
-        $h=[Math]::Max(120,[Math]::Min($Current.Height,$Task.Height))
-        $x=$Task.Left+[int][Math]::Floor(($Task.Width-$w)/2.0)
-        $y=[Math]::Max($Task.Top,[Math]::Min($Task.Bottom-$h,$Current.Top))
+        $w=[Math]::Max(26,[Math]::Min($Current.Width,[Math]::Max(26,$wa.Width)))
+        $h=[Math]::Max(120,[Math]::Min($Current.Height,$wa.Height))
+        $y=[Math]::Max($wa.Top,[Math]::Min($wa.Bottom-$h,$Current.Top))
+
+        $taskAtLeft=($Task.Left -le ($sb.Left+[int]($sb.Width/2)))
+        if($taskAtLeft){
+            $x=$Task.Right+$gap
+        }else{
+            $x=$Task.Left-$w-$gap
+        }
+        $x=[Math]::Max($wa.Left,[Math]::Min($wa.Right-$w,$x))
     }
+
     return [System.Drawing.Rectangle]::new([int]$x,[int]$y,[int]$w,[int]$h)
 }
 
@@ -6896,17 +6710,15 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
 
         $script:TickerMiniMoving=$true
         try{
-            # Never parent/own the ticker to Shell_TrayWnd. When docked, place
-            # the top-level tool window inside the taskbar bounds. Explorer can
-            # reorder its own topmost windows, so v1.3.2 uses shell window events
-            # instead of a repeating polling/redraw loop.
+            # Never parent/own the ticker to Shell_TrayWnd. Dock mode now snaps
+            # the independent top-level overlay immediately outside the taskbar.
+            # This avoids Explorer/XAML overflow z-order fights entirely.
             if($dock -and $task.Width -gt 0 -and $task.Height -gt 0){
-                $snap=Get-NonoPseudoDockBounds $task $rr
+                $snap=Get-NonoEdgeDockBounds $task $rr
                 $f.SetBounds($snap.Left,$snap.Top,$snap.Width,$snap.Height)
                 $script:S.TrayTickerDocked=$true
                 $f.TopMost=$true
                 [NonoNative]::KeepTopMostNoActivate($f)
-                [NonoNative]::ForceRedraw($f)
             }else{
                 $script:S.TrayTickerDocked=$false
                 $f.TopMost=[bool]$script:S.TrayTickerTopMost
@@ -6923,11 +6735,7 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
             $script:S.TrayTickerWidth=$rr2.Width
             $script:S.TrayTickerHeight=$rr2.Height
         }
-        if([bool]$script:S.TrayTickerDocked){
-            try{[void][NonoNative]::StartTaskbarZOrderWatch($f)}catch{}
-        }else{
-            try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
-        }
+        if([bool]$script:S.TrayTickerDocked){        }else{        }
         if($Persist){Save-Settings}
     }catch{Log ('ticker autodock failed: '+$_.Exception.ToString())}
 }
@@ -7024,8 +6832,7 @@ function Ensure-TickerMiniWindow {
     $drag.Add_MouseDown({
         param($sender,$e)
         if($e.Button -eq [System.Windows.Forms.MouseButtons]::Left){
-            try{                try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
-                $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
+            try{                $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
                 $script:S.TrayTickerDocked=$false
                 [NonoNative]::BeginMove($script:TickerMiniForm)
                 # If released on the taskbar, snap immediately adjacent to it.
@@ -7125,7 +6932,7 @@ function Position-TickerMiniWindow {
         if([bool]$script:S.TrayTickerDocked){
             $task=[NonoNative]::GetTaskbarRect()
             if($task.Width -gt 0 -and $task.Height -gt 0){
-                $snap=Get-NonoPseudoDockBounds $task ([System.Drawing.Rectangle]::new($x,$y,$w,$h))
+                $snap=Get-NonoEdgeDockBounds $task ([System.Drawing.Rectangle]::new($x,$y,$w,$h))
                 $f.SetBounds($snap.Left,$snap.Top,$snap.Width,$snap.Height)
                 $script:S.TrayTickerX=$snap.Left;$script:S.TrayTickerY=$snap.Top
                 $script:S.TrayTickerWidth=$snap.Width;$script:S.TrayTickerHeight=$snap.Height
@@ -7138,11 +6945,7 @@ function Position-TickerMiniWindow {
 
         if(-not [bool]$script:S.TrayTickerDocked){
             $f.SetBounds($x,$y,$w,$h)
-            $f.TopMost=[bool]$script:S.TrayTickerTopMost
-            try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
-        }else{
-            try{[void][NonoNative]::StartTaskbarZOrderWatch($f)}catch{}
-        }
+            $f.TopMost=[bool]$script:S.TrayTickerTopMost        }else{        }
     }finally{$script:TickerMiniMoving=$false}
 }
 
@@ -7162,11 +6965,7 @@ function Show-TickerMiniWindow {
         if($script:TickerMiniForm.TopMost){
             [NonoNative]::KeepTopMostNoActivate($script:TickerMiniForm)
         }
-        if([bool]$script:S.TrayTickerDocked){
-            [void][NonoNative]::StartTaskbarZOrderWatch($script:TickerMiniForm)
-        }else{
-            [NonoNative]::StopTaskbarZOrderWatch()
-        }
+        if([bool]$script:S.TrayTickerDocked){        }else{        }
     }catch{}
 
     Start-MiniTickerAnimation
@@ -7174,9 +6973,7 @@ function Show-TickerMiniWindow {
 
 function Hide-TickerMiniWindow {
     try{[void](Capture-TickerPlaybackState $script:TickerMiniBrowser)}catch{}
-    $script:TickerMiniActive=$false
-    try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
-    try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
+    $script:TickerMiniActive=$false    try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
     Stop-MiniTickerAnimation
     try{
         if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){
@@ -8346,9 +8143,6 @@ $Form.Add_Shown({
 # keeps the process and NotifyIcon alive while the main form is hidden.
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [System.Windows.Forms.Application]::Run($Form)
-
-try { [NonoNative]::StopTaskbarZOrderWatch() } catch {}
-
 # Reached only after the user explicitly chooses Tray -> Exit
 # (ReallyExit=true and Form.Close()).
 $Tray.Visible=$false

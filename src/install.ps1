@@ -29,7 +29,7 @@ function Die([string]$Message){
 }
 
 try {
-    Log 'install start 1.4.0 status-candidates-updater'
+    Log 'install start 1.4.1 status-candidates-updater'
 
     # TRANSACTIONAL PRE-FLIGHT: parse SOURCE scripts before touching the
     # currently installed working version. If this build has a syntax error,
@@ -74,7 +74,7 @@ try {
       }
     Start-Sleep -Milliseconds 800
 
-    # v1.4.0 removes retired bridge/server/toast assets from older installs.
+    # v1.4.1 removes retired bridge/server/toast assets from older installs.
     foreach($retired in @('NonoServer.ps1','launch_server.vbs','RegisterToast.ps1','chrome_extension','BrowserBridgeProfile')){
         $retiredPath=Join-Path $InstallDir $retired
         try{
@@ -200,10 +200,10 @@ try {
     $running=@(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine -match '(?i)(RunWidget|NonoWidget)\.ps1' })
     if($running.Count -gt 1){ throw "중복 위젯 프로세스 감지: $($running.Count)개" }
 
-    Log 'install completed 1.4.0'
+    Log 'install completed 1.4.1'
     [System.Windows.Forms.MessageBox]::Show(
-        "노노 위젯 v1.4.0 설치 완료.`r`n`r`n설정과 저장 브리핑은 그대로 유지됩니다.",
-        '노노 위젯 v1.4.0'
+        "노노 위젯 v1.4.1 설치 완료.`r`n`r`n설정과 저장 브리핑은 그대로 유지됩니다.",
+        '노노 위젯 v1.4.1'
     ) | Out-Null
     exit 0
 } catch {
