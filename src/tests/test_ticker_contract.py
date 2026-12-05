@@ -100,8 +100,8 @@ class TickerContractTests(unittest.TestCase):
         self.assertIsNotNone(auto)
         self.assertNotIn("SetTaskbarOwner", auto.group(0))
         self.assertNotIn("AttachToTaskbar", auto.group(0))
-        self.assertIn("$y=$Task.Top-$h", SOURCE)
-        self.assertIn("$y=$Task.Bottom", SOURCE)
+        self.assertIn("($Task.Height-$h)/2.0", SOURCE)
+        self.assertIn("($Task.Width-$w)/2.0", SOURCE)
 
     def test_history_binding_restores_stable_row_flow(self):
         self.assertIn("function Fill-HistoryBoardGrid", SOURCE)
@@ -161,11 +161,16 @@ class TickerContractTests(unittest.TestCase):
         for token in ("HistoryBoardX", "HistoryBoardY", "FormStartPosition]::Manual", "-ms-autohiding-scrollbar", "scrollbar-face-color"):
             self.assertIn(token, SOURCE)
 
-    def test_autodocked_ticker_has_no_shell_zorder_watchdog(self):
+    def test_autodocked_ticker_uses_event_driven_zorder_watch(self):
         self.assertNotIn("$script:TickerMiniOwnerGuardTimer", SOURCE)
         self.assertNotIn("$script:TickerMiniDockGuardTimer", SOURCE)
         self.assertNotIn("$script:TickerMiniZRepairTimer", SOURCE)
-        self.assertIn("no taskbar z-order watchdog here by design", SOURCE)
+        self.assertIn("StartTaskbarZOrderWatch", SOURCE)
+        self.assertIn("StopTaskbarZOrderWatch", SOURCE)
+        self.assertIn("SetWinEventHook", SOURCE)
+        self.assertIn("EVENT_OBJECT_REORDER", SOURCE)
+        self.assertIn("EVENT_SYSTEM_FOREGROUND", SOURCE)
+
 
     def test_settings_footer_is_fixed_outside_scroll_body(self):
         self.assertIn("$dlg.AutoScroll=$false", SOURCE)
@@ -226,8 +231,8 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$dock=$task.Contains($cur)", body)
         self.assertNotIn("$task.Contains([System.Drawing.Point]::new($cx,$cy))", body)
         self.assertIn("Get-NonoPseudoDockBounds", SOURCE)
-        self.assertIn("$y=$Task.Top-$h", SOURCE)
-        self.assertIn("$y=$Task.Bottom", SOURCE)
+        self.assertIn("($Task.Height-$h)/2.0", SOURCE)
+        self.assertIn("($Task.Width-$w)/2.0", SOURCE)
         self.assertIn("$x=$Task.Right", SOURCE)
         self.assertIn("$x=$Task.Left-$w", SOURCE)
 
@@ -331,7 +336,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.3.1'", SOURCE)
+        self.assertIn("Trace 'START 1.3.2'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -421,7 +426,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.3.1'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.3.2'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)
