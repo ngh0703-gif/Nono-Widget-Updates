@@ -97,7 +97,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("[NonoNative]::DetachFromTaskbar", SOURCE)
         self.assertIn("[NonoNative]::RaiseTaskbarChild", SOURCE)
         self.assertIn("[NonoNative]::IsTaskbarChild", SOURCE)
-        self.assertIn("where the drag is RELEASED", SOURCE)
+        self.assertIn("drag is RELEASED", SOURCE)
         self.assertIn("$dock=$task.Contains($cur)", SOURCE)
         self.assertIn("$script:TickerMiniDockGuardTimer.Interval=100", SOURCE)
 
@@ -318,9 +318,10 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("if([string]::IsNullOrWhiteSpace($displayText)){$displayText=[string]$Raw}", body)
 
     def test_floating_settings_help_has_room_and_shorter_copy(self):
-        self.assertIn("170,118,58", SOURCE)
         self.assertIn("점=이동 · 더블클릭=기본크기", SOURCE)
-        self.assertIn("SizeType]::Absolute,72", SOURCE)
+        self.assertIn("$settingsRoot.RowCount=2", SOURCE)
+        self.assertIn("$settingsScroll.AutoScroll=$true", SOURCE)
+        self.assertIn("SizeType]::Absolute,58", SOURCE)
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
