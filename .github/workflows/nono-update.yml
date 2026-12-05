@@ -14,7 +14,42 @@ permissions:
   contents: write
 
 jobs:
+  windows-powershell-51:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify UTF-8 BOM and Windows PowerShell 5.1 compatibility
+        shell: powershell
+        run: |
+          Write-Host ("Windows PowerShell " + $PSVersionTable.PSVersion.ToString())
+          $targets=@(
+            'src\NonoWidget.ps1',
+            'src\RunWidget.ps1',
+            'src\NonoWebView2Login.ps1',
+            'src\NonoWebView2LoginLauncher.ps1',
+            'src\NonoUpdater.ps1',
+            'src\install.ps1',
+            'src\tests\TEST_TICKER_WINDOWS.ps1'
+          )
+          foreach($p in $targets){
+            $bytes=[System.IO.File]::ReadAllBytes($p)
+            if($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF){
+              throw "$p must be UTF-8 with BOM for Windows PowerShell 5.1"
+            }
+            $tokens=$null
+            $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($p,[ref]$tokens,[ref]$errors) | Out-Null
+            if($errors.Count -gt 0){
+              $e=$errors[0]
+              throw "$p syntax line $($e.Extent.StartLineNumber), column $($e.Extent.StartColumnNumber): $($e.Message)"
+            }
+          }
+          & .\src\tests\TEST_TICKER_WINDOWS.ps1
+
   build-release:
+    needs: windows-powershell-51
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -111,6 +146,14 @@ jobs:
           done
           cp src/tests/TEST_TICKER_WINDOWS.ps1 release_stage/tests/
           cp -r src/sounds release_stage/sounds
+
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ('NonoWidget.ps1','NonoUpdater.ps1','install.ps1','RunWidget.ps1','NonoWebView2Login.ps1','NonoWebView2LoginLauncher.ps1'):
+              p=Path('release_stage')/name
+              if p.exists() and not p.read_bytes().startswith(b'\xef\xbb\xbf'):
+                  raise SystemExit(f'{name}: UTF-8 BOM missing from release stage')
+          PY
 
           (cd release_stage && zip -qr "../$PACKAGE" .)
 
