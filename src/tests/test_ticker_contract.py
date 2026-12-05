@@ -115,8 +115,12 @@ class TickerContractTests(unittest.TestCase):
         self.assertIsNotNone(auto)
         self.assertNotIn("SetTaskbarOwner", SOURCE)
         self.assertNotIn("AttachToTaskbar", SOURCE)
-        self.assertIn("($Task.Height-$h)/2.0", SOURCE)
-        self.assertIn("($Task.Width-$w)/2.0", SOURCE)
+        self.assertIn("$y=$Task.Top-$h-$gap", SOURCE)
+        self.assertIn("$y=$Task.Bottom+$gap", SOURCE)
+        self.assertIn("$x=$Task.Right+$gap", SOURCE)
+        self.assertIn("$x=$Task.Left-$w-$gap", SOURCE)
+        self.assertNotIn("($Task.Height-$h)/2.0", SOURCE)
+        self.assertNotIn("($Task.Width-$w)/2.0", SOURCE)
 
     def test_history_binding_restores_stable_row_flow(self):
         self.assertIn("function Fill-HistoryBoardGrid", SOURCE)
