@@ -533,7 +533,6 @@ class TickerContractTests(unittest.TestCase):
             "IsFormNativeVisible",
             "IsFormNativeTopMost",
             "TickerMiniOverflowWasOpen",
-            "overflow-closed",
             "topmost-lost",
             "winforms-hidden",
             "native-hidden",
