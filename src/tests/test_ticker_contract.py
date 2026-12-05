@@ -104,7 +104,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertRegex(SOURCE, r"default\s*\{\s*return \[pscustomobject\]@\{PxPerSec=20\.0")
         self.assertNotIn("PxPerSec=35.0", SOURCE)
 
-    def test_taskbar_docking_keeps_state_machine_and_uses_minimal_child_only_for_overlay(self):
+    def test_taskbar_docking_uses_independent_top_level_state_machine(self):
         self.assertIn("TrayTickerMode = 'AutoDock'", SOURCE)
         self.assertIn("function Set-TickerMiniState", SOURCE)
         self.assertIn("@('Hidden','Floating','Docked','Overlay','Moving','Resizing','Error')", SOURCE)
@@ -114,11 +114,8 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
         self.assertIn("$Task.Top-$h", SOURCE)
         self.assertIn("$Task.Left-$w", SOURCE)
-        for token in ("AttachTaskbarChildMinimal", "DetachTaskbarChildMinimal", "RaiseTaskbarChildMinimal", "SetParent(", "WS_CHILD"):
-            self.assertIn(token, SOURCE)
-        for legacy in ("AttachChildToTaskbar", "DetachChildFromTaskbar", "SetWindowRgn", "SetLayeredWindowAttributes", "RedrawWindow"):
+        for legacy in ("AttachChildToTaskbar", "DetachChildFromTaskbar", "SetParent(", "WS_CHILD", "SetWindowRgn", "RaiseTaskbarChild"):
             self.assertNotIn(legacy, SOURCE)
-        self.assertIn("exStyle &= ~WS_EX_LAYERED", SOURCE)
 
 
     def test_history_binding_restores_stable_row_flow(self):
@@ -378,7 +375,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.21'", SOURCE)
+        self.assertIn("Trace 'START 1.4.22'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -505,13 +502,12 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$grid.Columns['ticker'].FillWeight=12", SOURCE)
         self.assertIn("$grid.Columns['main'].FillWeight=12", SOURCE)
 
-    def test_v143_taskbar_icon_and_old_parenting_helpers_stay_removed(self):
+    def test_v143_taskbar_icon_and_legacy_parenting_cleanup(self):
         self.assertIn("SetCurrentProcessExplicitAppUserModelID", SOURCE)
         self.assertIn("$bf.Icon=New-Object System.Drawing.Icon", SOURCE)
-        for token in ("AttachToTaskbar", "DetachFromTaskbar", "ClearWindowOwner"):
+        for token in ("AttachToTaskbar", "DetachFromTaskbar", "ClearWindowOwner", "IsTaskbarChild"):
             self.assertNotIn(token, SOURCE)
-        self.assertIn("AttachTaskbarChildMinimal", SOURCE)
-        self.assertIn("IsTaskbarChildMinimal", SOURCE)
+        self.assertNotIn("SetParent(", SOURCE)
 
     def test_v142_history_board_layout_persists_size_split_and_columns(self):
         for token in (
@@ -545,7 +541,7 @@ class TickerContractTests(unittest.TestCase):
         ):
             self.assertIn(token, SOURCE)
 
-    def test_v1421_preserves_redesign_but_overlay_uses_minimal_child_host(self):
+    def test_v143_top_level_redesign_removes_legacy_hosting(self):
         for token in (
             "function Set-TickerMiniState",
             "function Get-NonoDockedBounds",
@@ -560,25 +556,17 @@ class TickerContractTests(unittest.TestCase):
             "TickerMiniLastResize",
             "TickerMiniLastDock",
             "TickerMiniLastUndock",
-            "AttachTaskbarChildMinimal",
-            "DetachTaskbarChildMinimal",
-            "PositionTaskbarChildMinimal",
-            "RaiseTaskbarChildMinimal",
         ):
             self.assertIn(token, SOURCE)
         for token in (
-            "AttachChildToTaskbar", "DetachChildFromTaskbar",
-            "SetWindowRgn", "SetLayeredWindowAttributes", "RedrawWindow",
+            "AttachChildToTaskbar", "DetachChildFromTaskbar", "RaiseTaskbarChild",
+            "SetParent(", "WS_CHILD", "SetWindowRgn", "SetLayeredWindowAttributes",
             "Start-TickerMiniHealthGuard", "TickerMiniOverflowWasOpen",
             "StartTaskbarZOrderWatch",
         ):
             self.assertNotIn(token, SOURCE)
-        self.assertIn("exStyle &= ~WS_EX_LAYERED", SOURCE)
-        self.assertIn("$f.Opacity=1.0", SOURCE)
-        self.assertIn("Invoke-TickerMiniTaskbarChildFallback", SOURCE)
-        self.assertIn("IsFormVisibleAtCenter", SOURCE)
 
-    def test_v1421_overlay_is_true_taskbar_child_with_safe_fallback(self):
+    def test_v1414_overlay_is_visual_top_level_and_event_driven(self):
         for token in (
             "function Get-NonoOverlayBounds",
             "Set-TickerMiniState 'Overlay'",
@@ -588,23 +576,23 @@ class TickerContractTests(unittest.TestCase):
             "WM_SETTINGCHANGE",
             "function Schedule-TickerMiniTaskbarRefresh",
             "shell-event-delayed-once",
-            "function Attach-TickerMiniTaskbarChild",
-            "function Detach-TickerMiniTaskbarChild",
-            "function Start-TickerMiniTaskbarChildVerify",
-            "Invoke-TickerMiniTaskbarChildFallback",
-            "not-hit-test-visible",
-            "Detach-TickerMiniTaskbarChild $false 'hide'",
+            "overlay fallback: taskbar rectangle unavailable",
         ):
             self.assertIn(token, SOURCE)
         self.assertIn("$script:TickerMiniShellRefreshTimer.Stop()", SOURCE)
         self.assertNotIn("$timer.Interval=750", SOURCE)
+        for legacy in ("SetParent(", "WS_CHILD", "AttachChildToTaskbar"):
+            self.assertNotIn(legacy, SOURCE)
         self.assertNotIn("SetWinEventHook", SOURCE)
         self.assertNotIn("WINEVENT_SKIPOWNPROCESS", SOURCE)
         self.assertNotIn("Invoke-TickerMiniOverlayReassert", SOURCE)
         self.assertIn("IsFormVisibleAtCenter", SOURCE)
-        self.assertIn("$script:TickerMiniTaskbarChildVerifyTimer.Interval=250", SOURCE)
-        self.assertIn("-not $script:TickerMiniTaskbarChild", SOURCE)
-        self.assertIn("Taskbar child 비활성화(세션)", SOURCE)
+        self.assertIn("$script:TickerMiniOcclusionTimer.Interval=1000", SOURCE)
+        self.assertIn("$script:TickerMiniZRepairTimer.Interval=250", SOURCE)
+        self.assertIn("$since -ge 750", SOURCE)
+        self.assertIn("TickerMiniLastZRepairAt", SOURCE)
+        self.assertIn("TickerMiniZRepairCount", SOURCE)
+        self.assertIn("ReassertTopMostNoActivate($script:TickerMiniForm)", SOURCE)
 
 
     def test_release_version_matches_windows_preflight_contract(self):
@@ -660,7 +648,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.21'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.22'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
