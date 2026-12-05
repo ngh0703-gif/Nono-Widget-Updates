@@ -324,7 +324,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.2.6'", SOURCE)
+        self.assertIn("Trace 'START 1.2.7'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -391,13 +391,27 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn(f"Trace 'START {version}'", normalized)
         self.assertIn(f"AppVersion=''{version}''", normalized)
 
+    def test_updater_uses_github_latest_release_as_authority(self):
+        self.assertIn("function Get-NonoLatestReleaseInfo", SOURCE)
+        self.assertIn("api.github.com/repos/ngh0703-gif/Nono-Widget-Updates/releases/latest", SOURCE)
+        self.assertIn("browser_download_url", SOURCE)
+        self.assertIn("github-release-api", SOURCE)
+        self.assertIn("function Resolve-NonoLatestUpdateInfo", SOURCE)
+
+    def test_updater_rechecks_latest_after_user_confirms(self):
+        block = re.search(r"function Invoke-NonoUpdateCheck.*?function Apply-Theme", SOURCE, re.S)
+        self.assertIsNotNone(block)
+        body = block.group(0)
+        self.assertGreaterEqual(body.count("Resolve-NonoLatestUpdateInfo"), 2)
+        self.assertIn("update confirmation refreshed to newer release", body)
+
     def test_update_manifest_bypasses_http_cache(self):
         self.assertIn("nono_cache_bust", SOURCE)
         self.assertIn("'Cache-Control'='no-cache'", SOURCE)
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.2.6'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.2.7'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)
