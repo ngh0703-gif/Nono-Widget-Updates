@@ -252,10 +252,12 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$dock=$task.Contains($cur)", body)
         self.assertNotIn("$task.Contains([System.Drawing.Point]::new($cx,$cy))", body)
         self.assertIn("Get-NonoEdgeDockBounds", SOURCE)
-        self.assertIn("($Task.Height-$h)/2.0", SOURCE)
-        self.assertIn("($Task.Width-$w)/2.0", SOURCE)
-        self.assertIn("$x=$Task.Left+[int][Math]::Floor(($Task.Width-$w)/2.0)", SOURCE)
-        self.assertIn("$y=[Math]::Max($Task.Top,[Math]::Min($Task.Bottom-$h,$Current.Top))", SOURCE)
+        self.assertIn("$gap=2", SOURCE)
+        self.assertIn("$y=$Task.Top-$h-$gap", SOURCE)
+        self.assertIn("$y=$Task.Bottom+$gap", SOURCE)
+        self.assertIn("$x=$Task.Right+$gap", SOURCE)
+        self.assertIn("$x=$Task.Left-$w-$gap", SOURCE)
+        self.assertNotIn("($Task.Height-$h)/2.0", SOURCE)
 
 
     def test_tray_notification_contract_and_alert_path_alive(self):
