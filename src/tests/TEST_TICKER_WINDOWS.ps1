@@ -71,7 +71,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
 # docking. Shell_TrayWnd parenting must never be invoked by production code.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Update-TickerAutoDockState'){throw 'AutoDock state handler missing'}
-if($sourceText -notmatch '\[NonoNative\]::AttachToTaskbar'){throw 'Production taskbar child attach missing'}
+if($sourceText -match '\[NonoNative\]::AttachToTaskbar\('){throw 'Production must not parent ticker into Shell_TrayWnd'}
 if($sourceText -notmatch 'TrayTickerDocked'){throw 'Docked state persistence missing'}
 if($sourceText -notmatch '\$dock=\$task\.Contains\(\$cur\)'){throw 'Release-point-only dock/undock contract missing'}
 if($sourceText -match 'Contains\(\[System\.Drawing\.Point\]::new\(\$cx,\$cy\)\)'){throw 'Legacy overlap-based redock heuristic remains'}
@@ -89,7 +89,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.2\.9'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.3\.0'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -99,7 +99,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.2\.9'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.3\.0'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
@@ -109,9 +109,9 @@ if($hideFn.Groups['b'].Value -notmatch 'Tray button hides only the main board'){
 if($sourceText -notmatch 'RowStyle\(\[System\.Windows\.Forms\.SizeType\]::Percent,100\)'){throw 'Floating ticker 100% row layout missing'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 $autoDockFn=[regex]::Match($sourceText,'function Update-TickerAutoDockState\s*\{(?<b>[\s\S]*?)\r?\n\}')
-if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -notmatch 'AttachToTaskbar'){throw 'AutoDock must attach to Shell_TrayWnd'}
+if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -notmatch 'SetTaskbarOwner'){throw 'AutoDock must bind Shell_TrayWnd as owner'}
 $posFn=[regex]::Match($sourceText,'function Position-TickerMiniWindow\s*\{(?<b>[\s\S]*?)\r?\n\}')
-if($posFn.Success -and $posFn.Groups['b'].Value -notmatch 'AttachToTaskbar'){throw 'Docked positioning must attach to Shell_TrayWnd'}
+if($posFn.Success -and $posFn.Groups['b'].Value -notmatch 'SetTaskbarOwner'){throw 'Docked positioning must restore Shell_TrayWnd owner'}
 
 
 # Markerless structural briefings now require at least five marked parts.

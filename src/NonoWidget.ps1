@@ -190,6 +190,7 @@ public static class NonoNative
     }
 
     private const int GWL_STYLE = -16;
+    private const int GWLP_HWNDPARENT = -8;
     private const long WS_POPUP = 0x80000000L;
     private const long WS_CHILD = 0x40000000L;
     private const long WS_CLIPSIBLINGS = 0x04000000L;
@@ -227,6 +228,29 @@ public static class NonoNative
         if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
         IntPtr tray = FindWindow("Shell_TrayWnd", null);
         return tray != IntPtr.Zero && GetParent(form.Handle) == tray;
+    }
+
+    public static bool SetTaskbarOwner(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
+        IntPtr tray = FindWindow("Shell_TrayWnd", null);
+        if (tray == IntPtr.Zero) return false;
+        SetWindowLongPtrCompat(form.Handle, GWLP_HWNDPARENT, tray);
+        return GetWindowLongPtrCompat(form.Handle, GWLP_HWNDPARENT) == tray;
+    }
+
+    public static void ClearWindowOwner(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
+        SetWindowLongPtrCompat(form.Handle, GWLP_HWNDPARENT, IntPtr.Zero);
+    }
+
+    public static bool IsTaskbarOwned(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
+        IntPtr tray = FindWindow("Shell_TrayWnd", null);
+        return tray != IntPtr.Zero &&
+            GetWindowLongPtrCompat(form.Handle, GWLP_HWNDPARENT) == tray;
     }
 
     public static Rectangle GetFormScreenRect(Form form)
@@ -361,8 +385,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.2.9'
-$script:AppVersion='1.2.9'
+Trace 'START 1.3.0'
+$script:AppVersion='1.3.0'
 
 function Default-Settings {
     [pscustomobject]@{
@@ -548,7 +572,7 @@ $script:TickerMiniBrowser = $null
 $script:TickerMiniDrag = $null
 $script:TickerMiniActive = $false
 $script:TickerMiniMoving = $false
-$script:TickerMiniDockGuardTimer = $null
+$script:TickerMiniOwnerGuardTimer = $null
 $script:TickerMiniResize = $null
 $script:LastAcceptedAt = [datetime]::MinValue
 $script:LastBriefingSavedAt = [datetime]::MinValue
@@ -5807,7 +5831,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.2.9 진단
+노노 위젯 v1.3.0 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -7233,7 +7257,7 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
         $dock=[bool]$script:S.TrayTickerDocked
 
         if($FromMove){
-            # Dock only when the drag is RELEASED inside the taskbar.
+            # Dock only when the drag is released inside the taskbar.
             $dock=$false
             if($task.Width -gt 0 -and $task.Height -gt 0){
                 $cur=[System.Windows.Forms.Cursor]::Position
@@ -7257,22 +7281,23 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
                     $y=[Math]::Max($task.Top,[Math]::Min($task.Bottom-$h,$rr.Top))
                 }
 
-                # True docking: become a Shell_TrayWnd child instead of fighting
-                # the top-level taskbar with WS_EX_TOPMOST.
-                $f.TopMost=$false
-                if([NonoNative]::AttachToTaskbar($f,$x,$y,$w,$h)){
-                    $script:S.TrayTickerDocked=$true
-                    [NonoNative]::RaiseTaskbarChild($f)
-                }else{
-                    $script:S.TrayTickerDocked=$false
-                    $f.TopMost=[bool]$script:S.TrayTickerTopMost
-                    $f.SetBounds($x,$y,$w,$h)
-                    if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
-                }
-            }else{
+                # Keep the ticker a normal top-level popup. Make the taskbar its
+                # OWNER, never its PARENT. This preserves the WebBrowser/control
+                # tree while keeping the overlay above Shell_TrayWnd.
                 if([NonoNative]::IsTaskbarChild($f)){
                     [NonoNative]::DetachFromTaskbar($f,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
                 }
+                $f.SetBounds($x,$y,$w,$h)
+                if([NonoNative]::SetTaskbarOwner($f)){
+                    $script:S.TrayTickerDocked=$true
+                    $f.TopMost=$true
+                    [NonoNative]::KeepTopMostNoActivate($f)
+                }else{
+                    $script:S.TrayTickerDocked=$false
+                    $f.TopMost=[bool]$script:S.TrayTickerTopMost
+                }
+            }else{
+                [NonoNative]::ClearWindowOwner($f)
                 $script:S.TrayTickerDocked=$false
                 $f.TopMost=[bool]$script:S.TrayTickerTopMost
                 if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
@@ -7385,20 +7410,16 @@ function Ensure-TickerMiniWindow {
         param($sender,$e)
         if($e.Button -eq [System.Windows.Forms.MouseButtons]::Left){
             try{
-                if([NonoNative]::IsTaskbarChild($script:TickerMiniForm)){
-                    $rr=[NonoNative]::GetFormScreenRect($script:TickerMiniForm)
-                    $script:TickerMiniMoving=$true
-                    try{
-                        [NonoNative]::DetachFromTaskbar($script:TickerMiniForm,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
-                        $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
-                        $script:S.TrayTickerDocked=$false
-                    }finally{$script:TickerMiniMoving=$false}
+                if([NonoNative]::IsTaskbarOwned($script:TickerMiniForm)){
+                    [NonoNative]::ClearWindowOwner($script:TickerMiniForm)
+                    $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
+                    $script:S.TrayTickerDocked=$false
                 }
                 [NonoNative]::BeginMove($script:TickerMiniForm)
                 # Dock exactly where the user released it if that release point
                 # is on the taskbar; otherwise it remains a normal floater.
                 Update-TickerAutoDockState $true $true
-            }catch{}
+            }catch{Log ('mini ticker drag failed: '+$_.Exception.ToString())}
         }
     })
     $drag.Add_DoubleClick({ Reset-TickerMiniDefaultSize })
@@ -7502,11 +7523,12 @@ function Position-TickerMiniWindow {
                     $dx=$task.Left+[int][Math]::Floor(($task.Width-$dw)/2.0)
                     $dy=[Math]::Max($task.Top,[Math]::Min($task.Bottom-$dh,$y))
                 }
-                $f.TopMost=$false
-                if([NonoNative]::AttachToTaskbar($f,$dx,$dy,$dw,$dh)){
+                $f.SetBounds($dx,$dy,$dw,$dh)
+                if([NonoNative]::SetTaskbarOwner($f)){
                     $script:S.TrayTickerX=$dx;$script:S.TrayTickerY=$dy
                     $script:S.TrayTickerWidth=$dw;$script:S.TrayTickerHeight=$dh
-                    [NonoNative]::RaiseTaskbarChild($f)
+                    $f.TopMost=$true
+                    [NonoNative]::KeepTopMostNoActivate($f)
                 }else{
                     $script:S.TrayTickerDocked=$false
                 }
@@ -7516,11 +7538,8 @@ function Position-TickerMiniWindow {
         }
 
         if(-not [bool]$script:S.TrayTickerDocked){
-            if([NonoNative]::IsTaskbarChild($f)){
-                [NonoNative]::DetachFromTaskbar($f,$x,$y,$w,$h)
-            }else{
-                $f.SetBounds($x,$y,$w,$h)
-            }
+            [NonoNative]::ClearWindowOwner($f)
+            $f.SetBounds($x,$y,$w,$h)
             $f.TopMost=[bool]$script:S.TrayTickerTopMost
         }
     }finally{$script:TickerMiniMoving=$false}
@@ -7531,7 +7550,7 @@ function Show-TickerMiniWindow {
 
     Ensure-TickerMiniWindow
     Position-TickerMiniWindow
-    $script:TickerMiniForm.TopMost=((-not [NonoNative]::IsTaskbarChild($script:TickerMiniForm)) -and [bool]$script:S.TrayTickerTopMost)
+    $script:TickerMiniForm.TopMost=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
     $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
     $script:TickerMiniActive=$true
 
@@ -8602,12 +8621,11 @@ $Timer.Add_Tick({
     Apply-CleanLoginProfileIfReady
     Check-LoginHelperFailure
 
-    # True taskbar docking uses Shell_TrayWnd parenting, so there is no
-    # top-level TopMost race. If Explorer restarts and the parent is lost,
-    # reattach in place without rebuilding the ticker HTML.
+    # Docking keeps the ticker as a top-level window owned by Shell_TrayWnd.
+    # If Explorer restarts and the owner is lost, re-bind ownership in place.
     try{
         if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and $script:TickerMiniForm.Visible){
-            if(-not [NonoNative]::IsTaskbarChild($script:TickerMiniForm)){
+            if(-not [NonoNative]::IsTaskbarOwned($script:TickerMiniForm)){
                 Update-TickerAutoDockState $false $false
             }
         }
@@ -8660,18 +8678,19 @@ $Timer.Add_Tick({
 })
 $Timer.Start()
 
-$script:TickerMiniDockGuardTimer=New-Object System.Windows.Forms.Timer
-$script:TickerMiniDockGuardTimer.Interval=100
-$script:TickerMiniDockGuardTimer.Add_Tick({
+$script:TickerMiniOwnerGuardTimer=New-Object System.Windows.Forms.Timer
+$script:TickerMiniOwnerGuardTimer.Interval=50
+$script:TickerMiniOwnerGuardTimer.Add_Tick({
     try{
-        if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and $script:TickerMiniForm.Visible -and [NonoNative]::IsTaskbarChild($script:TickerMiniForm)){
-            if(-not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
-                [NonoNative]::RaiseTaskbarChild($script:TickerMiniForm)
+        if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and $script:TickerMiniForm.Visible){
+            if(-not [NonoNative]::IsTaskbarOwned($script:TickerMiniForm)){
+                [void][NonoNative]::SetTaskbarOwner($script:TickerMiniForm)
             }
+            [NonoNative]::KeepTopMostNoActivate($script:TickerMiniForm)
         }
     }catch{}
 })
-$script:TickerMiniDockGuardTimer.Start()
+$script:TickerMiniOwnerGuardTimer.Start()
 $UpdateTimer=New-Object System.Windows.Forms.Timer
 $UpdateTimer.Interval=3600000
 $UpdateTimer.Add_Tick({
