@@ -126,7 +126,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.19'"){throw 'v1.4.15 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.20'"){throw 'v1.4.15 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -136,7 +136,12 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.19'''){throw 'v1.4.15 app version marker missing'}
+$updateFn=[regex]::Match($sourceText,'function Invoke-NonoUpdateCheck.*?function Apply-Theme',[Text.RegularExpressions.RegexOptions]::Singleline)
+if(-not $updateFn.Success){throw 'Update function block missing'}
+if($updateFn.Value -match '\[Environment\]::Exit\(0\)'){throw 'Updater handoff must not hard-exit PowerShell'}
+if($updateFn.Value -notmatch 'Application\]::ExitThread'){throw 'Graceful WinForms update shutdown missing'}
+if($updateFn.Value -notmatch 'Shutdown-InternalWebView'){throw 'WebView2 must be shut down before updater handoff'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.20'''){throw 'v1.4.15 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
