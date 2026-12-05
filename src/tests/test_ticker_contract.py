@@ -104,21 +104,24 @@ class TickerContractTests(unittest.TestCase):
         self.assertRegex(SOURCE, r"default\s*\{\s*return \[pscustomobject\]@\{PxPerSec=20\.0")
         self.assertNotIn("PxPerSec=35.0", SOURCE)
 
-    def test_taskbar_docking_uses_layered_popup_parented_host(self):
+    def test_taskbar_docking_uses_true_layered_child_host(self):
         self.assertIn("TrayTickerMode = 'AutoDock'", SOURCE)
         self.assertIn("function Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
         self.assertIn("$dock=$task.Contains($cur)", SOURCE)
         self.assertIn("($Task.Height-$h)/2.0", SOURCE)
         self.assertIn("($Task.Width-$w)/2.0", SOURCE)
-        self.assertIn("AttachPopupToTaskbar", SOURCE)
-        self.assertIn("DetachPopupFromTaskbar", SOURCE)
+        self.assertIn("AttachChildToTaskbar", SOURCE)
+        self.assertIn("DetachChildFromTaskbar", SOURCE)
         self.assertIn("SetParent(", SOURCE)
         self.assertIn("WS_EX_LAYERED", SOURCE)
         self.assertIn("SetLayeredWindowAttributes", SOURCE)
-        self.assertIn("style &= ~WS_CHILD", SOURCE)
-        self.assertIn("style |= WS_POPUP", SOURCE)
-        self.assertNotIn("style |= WS_CHILD", SOURCE)
+        self.assertIn("style &= ~WS_POPUP", SOURCE)
+        self.assertIn("style |= WS_CHILD", SOURCE)
+        self.assertIn("WS_CLIPSIBLINGS", SOURCE)
+        self.assertIn("WS_CLIPCHILDREN", SOURCE)
+        self.assertIn("SetWindowRgn", SOURCE)
+        self.assertIn("RaiseTaskbarChild", SOURCE)
 
 
     def test_history_binding_restores_stable_row_flow(self):
@@ -363,7 +366,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.9'", SOURCE)
+        self.assertIn("Trace 'START 1.4.10'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -543,12 +546,12 @@ class TickerContractTests(unittest.TestCase):
             "native-hidden",
             "DescribeFormState",
             "TickerMiniLastHideReason",
-            "AttachPopupToTaskbar",
-            "DetachPopupFromTaskbar",
+            "AttachChildToTaskbar",
+            "DetachChildFromTaskbar",
             "SetLayeredWindowAttributes",
             "WS_EX_LAYERED",
             "taskbar-popup-host-rebound",
-            "popup_parented layered attach ok",
+            "taskbar child layered attach ok",
             "function Test-NonoTickerRectOnTaskbar",
             "dock-state migrated from saved rect",
             "dock-state recovered from current rect",
@@ -597,7 +600,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.9'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.10'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
