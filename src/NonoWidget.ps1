@@ -478,8 +478,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.17'
-$script:AppVersion='1.4.17'
+Trace 'START 1.4.18'
+$script:AppVersion='1.4.18'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -7064,14 +7064,14 @@ function Invoke-TickerMiniOverlayReassert([string]$Reason='overlay-shell-event')
         if($script:TickerMiniState -ne 'Overlay'){return}
         if(-not (Test-TickerMiniShown)){return}
 
-        # Shell overflow emits a burst of SHOW/HIDE/REORDER events.  v1.4.16
-        # refreshed geometry for every event and again 180ms later; SetBounds
-        # plus SWP_SHOWWINDOW caused the visible blink.  Overlay recovery only
-        # needs a Z-order reassert, never a geometry refresh.
-        $firstInBurst=$true
+        # Windows 11 overflow animates/reorders Shell windows for a short burst.
+        # Fighting that burst produces visible flicker even when geometry stays
+        # fixed.  Do not reassert immediately.  Wait until Shell activity has
+        # been quiet for 520ms, then perform exactly one no-activate Z-order
+        # reassert.  Every new Shell event only restarts this one-shot timer.
         if($null -eq $script:TickerMiniOverlayReassertTimer){
             $script:TickerMiniOverlayReassertTimer=New-Object System.Windows.Forms.Timer
-            $script:TickerMiniOverlayReassertTimer.Interval=160
+            $script:TickerMiniOverlayReassertTimer.Interval=520
             $script:TickerMiniOverlayReassertTimer.Add_Tick({
                 try{
                     $script:TickerMiniOverlayReassertTimer.Stop()
@@ -7080,20 +7080,12 @@ function Invoke-TickerMiniOverlayReassert([string]$Reason='overlay-shell-event')
                        (Test-TickerMiniShown)){
                         [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
                         $script:TickerMiniLastOverlayReassert=(Get-Date).ToString('o')
+                        Log 'mini ticker overlay quiet-period reassert'
                     }
-                }catch{Log ('mini ticker overlay delayed reassert failed: '+$_.Exception.Message)}
+                }catch{Log ('mini ticker overlay quiet reassert failed: '+$_.Exception.Message)}
             })
-        }elseif($script:TickerMiniOverlayReassertTimer.Enabled){
-            $firstInBurst=$false
         }
 
-        if($firstInBurst){
-            [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
-            $script:TickerMiniLastOverlayReassert=(Get-Date).ToString('o')
-        }
-
-        # Debounce the burst: every new shell event only pushes the single
-        # trailing reassert out a little; it does not redraw or move the form.
         $script:TickerMiniOverlayReassertTimer.Stop()
         $script:TickerMiniOverlayReassertTimer.Start()
     }catch{
