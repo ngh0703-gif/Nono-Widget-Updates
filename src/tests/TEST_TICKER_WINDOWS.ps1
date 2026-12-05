@@ -89,7 +89,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.2\.3'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.2\.4'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -99,7 +99,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.2\.3'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.2\.4'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
@@ -114,11 +114,11 @@ $posFn=[regex]::Match($sourceText,'function Position-TickerMiniWindow\s*\{(?<b>[
 if($posFn.Success -and $posFn.Groups['b'].Value -match 'DetachFromTaskbar'){throw 'Ticker positioning must not mutate Win32 parent/style'}
 
 
-# Markerless 3-part scheduled brief with expanded detail is valid, but ordinary
-# 3-line chat without the expanded-answer structure is not.
-$threeBrief="🎮 첫 파트`n🛒 둘째 파트`n🔥 셋째 파트`n`n자세히 보기`n본문"
-if(-not(Test-NonoBriefingContent $threeBrief @('🎮 첫 파트','🛒 둘째 파트','🔥 셋째 파트'))){throw 'Markerless 3-part scheduled briefing not recognized'}
-if(Test-NonoBriefingContent "🎮 A`n🛒 B`n🔥 C" @('🎮 A','🛒 B','🔥 C')){throw 'Ordinary 3-line chat incorrectly recognized as briefing'}
+# Markerless structural briefings now require at least five marked parts.
+$fiveBrief="🎮 첫 파트`n🛒 둘째 파트`n🔥 셋째 파트`n▶ 넷째 파트`n📈 다섯째 파트`n`n자세히 보기`n본문"
+if(-not(Test-NonoBriefingContent $fiveBrief @('🎮 첫 파트','🛒 둘째 파트','🔥 셋째 파트','▶ 넷째 파트','📈 다섯째 파트'))){throw 'Markerless 5-part scheduled briefing not recognized'}
+if(Test-NonoBriefingContent "🎮 A`n🛒 B`n🔥 C`n▶ D" @('🎮 A','🛒 B','🔥 C','▶ D')){throw 'Markerless 4-part chat incorrectly recognized as briefing'}
+if(Test-NonoBriefingContent "🎮 A`n🛒 B`n🔥 C`n`n자세히 보기`n본문" @('🎮 A','🛒 B','🔥 C')){throw 'Legacy 3-part exception must stay removed'}
 if((Remove-NonoBriefingMarker '☔ [정기브리핑] 속초 비 예보') -ne '☔ 속초 비 예보'){throw 'Visible briefing marker sanitizer failed'}
 
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('NonoTickerTest_'+[guid]::NewGuid().ToString('N'))
@@ -208,7 +208,7 @@ try{
     @{id='m2';raw="🎮 [정기브리핑] 첫 브리핑`n🛒 둘`n🔥 셋`n▶ 넷"},
     @{id='m3';raw='또 다른 일반 답변입니다'},
     @{id='m4';raw='Work 작업 결과가 완료되었습니다'},
-    @{id='m5';raw="🎮 두 번째`n🛒 둘`n🔥 셋`n▶ 넷"},
+    @{id='m5';raw="🎮 두 번째`n🛒 둘`n🔥 셋`n▶ 넷`n📈 다섯"},
     @{id='m6';raw=('긴 Work 결과 '+('본문 '*2000))},
     @{id='m7';raw="🎮 [정기브리핑] 첫 브리핑`n🛒 새 둘`n🔥 새 셋`n▶ 새 넷"}
   )

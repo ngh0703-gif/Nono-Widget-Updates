@@ -352,8 +352,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.2.3'
-$script:AppVersion='1.2.3'
+Trace 'START 1.2.4'
+$script:AppVersion='1.2.4'
 
 function Default-Settings {
     [pscustomobject]@{
@@ -539,6 +539,7 @@ $script:TickerMiniBrowser = $null
 $script:TickerMiniDrag = $null
 $script:TickerMiniActive = $false
 $script:TickerMiniMoving = $false
+$script:TickerMiniOcclusionMisses = 0
 $script:TickerMiniResize = $null
 $script:LastAcceptedAt = [datetime]::MinValue
 $script:LastBriefingSavedAt = [datetime]::MinValue
@@ -2344,7 +2345,7 @@ function Test-NonoBriefingContent([string]$Raw,[object[]]$Summary=$null) {
         return $true
     }
 
-    # Nono scheduled briefings are 4~7 compact parts led by emoji/U+25xx icons.
+    # Nono scheduled briefings are 5~7 compact parts led by emoji/U+25xx icons.
     # This structural rule lets recovery work even when the visible [정기브리핑]
     # tag is omitted, while avoiding ordinary short chat replies.
     $pieces=New-Object System.Collections.Generic.List[string]
@@ -2357,7 +2358,7 @@ function Test-NonoBriefingContent([string]$Raw,[object[]]$Summary=$null) {
         if($pieces.Count -ge 7){break}
     }
 
-    if($pieces.Count -lt 4){
+    if($pieces.Count -lt 5){
         $head=[string]$Raw
         $detail=$head.IndexOf('자세히 보기',[System.StringComparison]::OrdinalIgnoreCase)
         if($detail -gt 0){$head=$head.Substring(0,$detail)}
@@ -2372,16 +2373,7 @@ function Test-NonoBriefingContent([string]$Raw,[object[]]$Summary=$null) {
     foreach($x in @($pieces.ToArray())){
         if(Test-NonoLeadingPartMarker ([string]$x)){ $marked++ }
     }
-    if($pieces.Count -ge 4 -and $marked -ge 4){ return $true }
-
-    # Current Nono scheduled briefs can legitimately be only three compact
-    # parts. Require all three to have real leading emoji/U+25xx markers and
-    # require the expanded-answer separator, so ordinary three-line chat is
-    # not swept into history just because it contains bullets.
-    if($pieces.Count -ge 3 -and $marked -ge 3 -and
-       ([string]$Raw).IndexOf('자세히 보기',[System.StringComparison]::OrdinalIgnoreCase) -ge 0){
-        return $true
-    }
+    if($pieces.Count -ge 5 -and $marked -ge 5){ return $true }
     return $false
 }
 
@@ -5806,7 +5798,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.2.3 진단
+노노 위젯 v1.2.4 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -8154,13 +8146,20 @@ function Show-Settings {
     [void]$Buttons.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
     [void]$Buttons.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,95)))
     [void]$Buttons.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,95)))
+    $LeftActions=New-Object System.Windows.Forms.FlowLayoutPanel
+    $LeftActions.Dock=[System.Windows.Forms.DockStyle]::Fill
+    $LeftActions.WrapContents=$false
+    $LeftActions.Margin=0
     $Preview=New-Object System.Windows.Forms.Button
-    $Preview.Text='샘플 알림 보기'; $Preview.Width=125; $Preview.Height=34; $Preview.Anchor=[System.Windows.Forms.AnchorStyles]::Left
+    $Preview.Text='샘플 알림 보기'; $Preview.Width=125; $Preview.Height=34
+    $UpdateCheck=New-Object System.Windows.Forms.Button
+    $UpdateCheck.Text='업데이트 확인'; $UpdateCheck.Width=115; $UpdateCheck.Height=34
+    $LeftActions.Controls.Add($Preview); $LeftActions.Controls.Add($UpdateCheck)
     $Cancel=New-Object System.Windows.Forms.Button
     $Cancel.Text='취소'; $Cancel.Dock=[System.Windows.Forms.DockStyle]::Fill
     $Apply=New-Object System.Windows.Forms.Button
     $Apply.Text='적용'; $Apply.Dock=[System.Windows.Forms.DockStyle]::Fill
-    $Buttons.Controls.Add($Preview,0,0); $Buttons.Controls.Add($Cancel,1,0); $Buttons.Controls.Add($Apply,2,0)
+    $Buttons.Controls.Add($LeftActions,0,0); $Buttons.Controls.Add($Cancel,1,0); $Buttons.Controls.Add($Apply,2,0)
     $table.SetColumnSpan($Buttons,2); $table.Controls.Add($Buttons,0,16)
 
     $RecoveryCount.Enabled=[bool]$RecoveryCheck.Checked
@@ -8193,6 +8192,8 @@ function Show-Settings {
         Play-NotificationSound
     })
 
+    $UpdateCheck.Add_Click({ Invoke-NonoUpdateCheck $false })
+
     $Preview.Add_Click({
         # Apply CURRENT controls only to the live preview; no Nono message needed.
         $script:S.DetailFontName=$fontPairs[$DetailFontBox.SelectedIndex].N
@@ -8213,6 +8214,7 @@ function Show-Settings {
 📈 테슬라 주총 관련 새 소식과 장중 움직임 체크
 ⚽ 아스날 경기 전 부상자·선발 변화 업데이트
 🐶 뚜뚜 일정: 내일 오후 미용 예약 확인
+📰 오늘의 커뮤니티·핫이슈 한 줄 추가 확인
 
 자세히 보기 · 샘플 알림
 이 버튼은 노노에게 메시지를 보내지 않고 현재 알림창의 크기, 폰트, 글자크기,
@@ -8440,17 +8442,28 @@ $Timer.Add_Tick({
     Apply-CleanLoginProfileIfReady
     Check-LoginHelperFailure
 
-    # Explorer can reassert the taskbar z-order when the hidden-icons popup
-    # closes. Do NOT force SetWindowPos every second: that was the visible
-    # flicker. Reassert only when the ticker's center is actually covered by a
-    # different window. No HTML reload or movement occurs here.
+    # Explorer briefly changes taskbar z-order whenever a taskbar button is
+    # pressed. Reasserting TopMost during that transient state causes a visible
+    # flash. Never repair while the mouse is over the taskbar, and require two
+    # consecutive real occlusion checks after the pointer leaves the taskbar.
     try{
         if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and $script:TickerMiniForm.Visible){
-            if(-not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
-                [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
+            $taskRect=[NonoNative]::GetTaskbarRect()
+            $cursor=[System.Windows.Forms.Cursor]::Position
+            $cursorOnTaskbar=($taskRect.Width -gt 0 -and $taskRect.Height -gt 0 -and $taskRect.Contains($cursor))
+            if($cursorOnTaskbar -or [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
+                $script:TickerMiniOcclusionMisses=0
+            }else{
+                $script:TickerMiniOcclusionMisses++
+                if($script:TickerMiniOcclusionMisses -ge 2){
+                    [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
+                    $script:TickerMiniOcclusionMisses=0
+                }
             }
+        }else{
+            $script:TickerMiniOcclusionMisses=0
         }
-    }catch{}
+    }catch{$script:TickerMiniOcclusionMisses=0}
 
     $script:BrowserBridgeTick++
     Load-Status

@@ -124,14 +124,14 @@ class TickerContractTests(unittest.TestCase):
             ("m2", "🎮 [정기브리핑] 첫 브리핑", True),
             ("m3", "또 다른 일반 답변", False),
             ("m4", "Work 작업 결과", False),
-            ("m5", "🎮 두 번째\n🛒 둘\n🔥 셋\n▶ 넷", True),
+            ("m5", "🎮 두 번째\n🛒 둘\n🔥 셋\n▶ 넷\n📈 다섯", True),
             ("m6", "긴 Work 결과 " + "본문 " * 2000, False),
             ("m7", "🎮 [정기브리핑] 첫 브리핑", True),
         ]
         keys = [f"message|/c/test|{message_id}" for message_id, _, _ in rows]
         self.assertEqual(7, len(set(keys)))
         self.assertEqual(2, sum("정기브리핑" in raw for _, raw, _ in rows))
-        self.assertTrue(rows[4][2], "markerless four-part briefing must still be treated as briefing")
+        self.assertTrue(rows[4][2], "markerless five-part briefing must still be treated as briefing")
 
 
     def test_briefing_keyword_is_semantic_for_markerless_structural_briefing(self):
@@ -159,9 +159,12 @@ class TickerContractTests(unittest.TestCase):
             self.assertIn(token, SOURCE)
 
     def test_autodocked_ticker_has_conditional_zorder_watchdog_without_rerender(self):
-        self.assertIn("Explorer can reassert the taskbar z-order", SOURCE)
+        self.assertIn("Explorer briefly changes taskbar z-order", SOURCE)
         self.assertIn("IsFormVisibleAtCenter($script:TickerMiniForm)", SOURCE)
         self.assertIn("ReassertTopMostNoActivate($script:TickerMiniForm)", SOURCE)
+        self.assertIn("$script:TickerMiniOcclusionMisses", SOURCE)
+        self.assertIn("$cursorOnTaskbar", SOURCE)
+        self.assertIn("$script:TickerMiniOcclusionMisses -ge 2", SOURCE)
         timer = re.search(r"\$Timer\.Add_Tick\(\{(?P<body>.*?)\n\}\)\n\$Timer\.Start", SOURCE, re.S)
         self.assertIsNotNone(timer)
         self.assertNotIn("Start-MiniTickerAnimation", timer.group("body").split("$script:BrowserBridgeTick++",1)[0])
@@ -173,9 +176,9 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("kind -eq 'regular-briefing'", body)
         self.assertIn("Test-NonoBriefingContent", body)
         self.assertIn("function Test-NonoLeadingPartMarker", SOURCE)
-        self.assertIn("$pieces.Count -ge 4 -and $marked -ge 4", SOURCE)
-        self.assertIn("$pieces.Count -ge 3 -and $marked -ge 3", SOURCE)
-        self.assertIn("IndexOf('자세히 보기'", SOURCE)
+        self.assertIn("$pieces.Count -ge 5 -and $marked -ge 5", SOURCE)
+        self.assertNotIn("$pieces.Count -ge 4 -and $marked -ge 4", SOURCE)
+        self.assertNotIn("$pieces.Count -ge 3 -and $marked -ge 3", SOURCE)
 
     def test_recovery_no_longer_discards_markerless_briefings_in_javascript(self):
         recovery = re.search(r"function Get-HistoryRecoveryExtractScript.*?function Get-HistoryRecoveryBatch", SOURCE, re.S)
@@ -312,7 +315,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.2.3'", SOURCE)
+        self.assertIn("Trace 'START 1.2.4'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -367,6 +370,10 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("Set-HistoryTickerWholeExcluded", SOURCE)
         self.assertIn("$grid.EndEdit()", SOURCE)
 
+    def test_settings_dialog_exposes_update_check_button(self):
+        self.assertIn("$UpdateCheck.Text='업데이트 확인'", SOURCE)
+        self.assertIn("$UpdateCheck.Add_Click({ Invoke-NonoUpdateCheck $false })", SOURCE)
+
     def test_release_version_matches_windows_preflight_contract(self):
         app = re.search(r"\$script:AppVersion='([^']+)'", SOURCE)
         self.assertIsNotNone(app)
@@ -381,7 +388,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.2.3'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.2.4'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)
