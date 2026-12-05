@@ -126,7 +126,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.11'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.12'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -136,10 +136,13 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.11'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.12'''){throw 'v1.2 app version marker missing'}
 if($sourceText -notmatch 'function Start-TickerMiniInteractiveTopLevel'){throw 'Taskbar child interactive detach helper missing'}
 if($sourceText -notmatch "Start-TickerMiniInteractiveTopLevel 'resize'" -or $sourceText -notmatch "Start-TickerMiniInteractiveTopLevel 'move'"){throw 'Move/resize must detach the WS_CHILD host first'}
 if($sourceText -notmatch 'SWP_HIDEWINDOW'){throw 'Hidden detach must not native-reshow the ticker'}
+if($sourceText -match 'failed:clear-parent'){throw 'v1.4.11 invalid NULL-parent failure test remains'}
+if($sourceText -notmatch 'set-parent-to-desktop'){throw 'Desktop-parent detach verification missing'}
+if($sourceText -notmatch 'previous=0x'){throw 'Detailed detach parent diagnostics missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value.IndexOf('DetachChildFromTaskbar') -gt $hideMiniFn.Value.IndexOf('$script:TickerMiniForm.Hide()')){throw 'Main restore must detach before WinForms Hide'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
