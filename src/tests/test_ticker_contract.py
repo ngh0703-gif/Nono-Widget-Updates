@@ -104,17 +104,21 @@ class TickerContractTests(unittest.TestCase):
         self.assertRegex(SOURCE, r"default\s*\{\s*return \[pscustomobject\]@\{PxPerSec=20\.0")
         self.assertNotIn("PxPerSec=35.0", SOURCE)
 
-    def test_taskbar_docking_stays_top_level_but_uses_shell_owner(self):
+    def test_taskbar_docking_uses_layered_popup_parented_host(self):
         self.assertIn("TrayTickerMode = 'AutoDock'", SOURCE)
         self.assertIn("function Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
         self.assertIn("$dock=$task.Contains($cur)", SOURCE)
         self.assertIn("($Task.Height-$h)/2.0", SOURCE)
         self.assertIn("($Task.Width-$w)/2.0", SOURCE)
-        self.assertIn("SetTaskbarOwner", SOURCE)
-        self.assertIn("IsOwnedByTaskbar", SOURCE)
-        self.assertIn("GWLP_HWNDPARENT", SOURCE)
-        self.assertNotIn("SetParent(", SOURCE)
+        self.assertIn("AttachPopupToTaskbar", SOURCE)
+        self.assertIn("DetachPopupFromTaskbar", SOURCE)
+        self.assertIn("SetParent(", SOURCE)
+        self.assertIn("WS_EX_LAYERED", SOURCE)
+        self.assertIn("SetLayeredWindowAttributes", SOURCE)
+        self.assertIn("style &= ~WS_CHILD", SOURCE)
+        self.assertIn("style |= WS_POPUP", SOURCE)
+        self.assertNotIn("style |= WS_CHILD", SOURCE)
 
 
     def test_history_binding_restores_stable_row_flow(self):
@@ -359,7 +363,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.7'", SOURCE)
+        self.assertIn("Trace 'START 1.4.8'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -489,8 +493,9 @@ class TickerContractTests(unittest.TestCase):
     def test_v142_taskbar_icon_and_legacy_parenting_cleanup(self):
         self.assertIn("SetCurrentProcessExplicitAppUserModelID", SOURCE)
         self.assertIn("$bf.Icon=New-Object System.Drawing.Icon", SOURCE)
-        for token in ("SetParent(", "AttachToTaskbar", "DetachFromTaskbar", "ClearWindowOwner", "IsTaskbarChild"):
+        for token in ("AttachToTaskbar", "DetachFromTaskbar", "ClearWindowOwner", "IsTaskbarChild"):
             self.assertNotIn(token, SOURCE)
+        self.assertIn("SetParent(", SOURCE)
 
     def test_v142_history_board_layout_persists_size_split_and_columns(self):
         for token in (
@@ -538,10 +543,12 @@ class TickerContractTests(unittest.TestCase):
             "native-hidden",
             "DescribeFormState",
             "TickerMiniLastHideReason",
-            "zVsTaskbar=",
-            "ForceTopMostAboveTaskbar",
-            "HWND_NOTOPMOST",
-            "taskbar-zorder-fallback ",
+            "AttachPopupToTaskbar",
+            "DetachPopupFromTaskbar",
+            "SetLayeredWindowAttributes",
+            "WS_EX_LAYERED",
+            "taskbar-popup-host-rebound",
+            "popup_parented layered attach ok",
         ):
             self.assertIn(token, SOURCE)
         for token in (
@@ -549,6 +556,7 @@ class TickerContractTests(unittest.TestCase):
             "SetWinEventHook", "UnhookWinEvent",
             "$f.TopMost=[bool]$script:S.TrayTickerTopMost        }else{        }",
             "catch {}    try",
+            "[NonoNative]::ForceTopMostAboveTaskbar($f)",
         ):
             self.assertNotIn(token, SOURCE)
 
@@ -585,7 +593,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.7'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.8'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
