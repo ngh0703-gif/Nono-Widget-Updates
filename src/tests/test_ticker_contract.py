@@ -90,21 +90,18 @@ class TickerContractTests(unittest.TestCase):
         self.assertRegex(SOURCE, r"default\s*\{\s*return \[pscustomobject\]@\{PxPerSec=20\.0")
         self.assertNotIn("PxPerSec=35.0", SOURCE)
 
-    def test_taskbar_docking_uses_shell_owner_not_child_parenting(self):
+    def test_taskbar_docking_is_pseudo_dock_outside_shell_tray(self):
         self.assertIn("TrayTickerMode = 'AutoDock'", SOURCE)
+        self.assertIn("function Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
-        self.assertIn("[NonoNative]::SetTaskbarOwner", SOURCE)
-        self.assertIn("[NonoNative]::ClearWindowOwner", SOURCE)
-        self.assertIn("[NonoNative]::IsTaskbarOwned", SOURCE)
-        self.assertIn("OWNER, never its PARENT", SOURCE)
         self.assertIn("$dock=$task.Contains($cur)", SOURCE)
+        self.assertIn("remain a normal top-level", SOURCE)
         auto = re.search(r"function Update-TickerAutoDockState.*?function Reset-TickerMiniDefaultSize", SOURCE, re.S)
         self.assertIsNotNone(auto)
-        self.assertNotIn("[NonoNative]::AttachToTaskbar", auto.group(0))
-        drag = re.search(r"\$drag\.Add_MouseDown\(\{.*?\n    \}\)", SOURCE, re.S)
-        self.assertIsNotNone(drag)
-        self.assertNotIn("DetachFromTaskbar", drag.group(0))
-        self.assertIn("$script:TickerMiniOwnerGuardTimer.Interval=50", SOURCE)
+        self.assertNotIn("SetTaskbarOwner", auto.group(0))
+        self.assertNotIn("AttachToTaskbar", auto.group(0))
+        self.assertIn("$y=$Task.Top-$h", SOURCE)
+        self.assertIn("$y=$Task.Bottom", SOURCE)
 
     def test_history_binding_restores_stable_row_flow(self):
         self.assertIn("function Fill-HistoryBoardGrid", SOURCE)
@@ -164,13 +161,11 @@ class TickerContractTests(unittest.TestCase):
         for token in ("HistoryBoardX", "HistoryBoardY", "FormStartPosition]::Manual", "-ms-autohiding-scrollbar", "scrollbar-face-color"):
             self.assertIn(token, SOURCE)
 
-    def test_autodocked_ticker_uses_owner_keep_visible_guard(self):
-        self.assertIn("$script:TickerMiniOwnerGuardTimer.Interval=50", SOURCE)
-        self.assertIn("IsTaskbarOwned($script:TickerMiniForm)", SOURCE)
-        self.assertIn("SetTaskbarOwner($script:TickerMiniForm)", SOURCE)
-        self.assertIn("KeepTopMostNoActivate($script:TickerMiniForm)", SOURCE)
+    def test_autodocked_ticker_has_no_shell_zorder_watchdog(self):
+        self.assertNotIn("$script:TickerMiniOwnerGuardTimer", SOURCE)
         self.assertNotIn("$script:TickerMiniDockGuardTimer", SOURCE)
         self.assertNotIn("$script:TickerMiniZRepairTimer", SOURCE)
+        self.assertIn("no taskbar z-order watchdog here by design", SOURCE)
 
     def test_settings_footer_is_fixed_outside_scroll_body(self):
         self.assertIn("$dlg.AutoScroll=$false", SOURCE)
@@ -179,6 +174,8 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$settingsRoot.Controls.Add($Buttons,0,1)", SOURCE)
         self.assertIn("$Cancel.Text='취소'; $Cancel.Width=88; $Cancel.Height=34", SOURCE)
         self.assertIn("$Apply.Text='적용'; $Apply.Width=88; $Apply.Height=34", SOURCE)
+        self.assertIn("$settingsH=[Math]::Max(540,[Math]::Min(820,$settingsWA.Height-24))", SOURCE)
+        self.assertIn("$dlg.Add_Shown({", SOURCE)
         self.assertNotIn("$table.Controls.Add($Buttons,0,16)", SOURCE)
 
     def test_windows_rolling_pool_fixture_matches_five_part_rule(self):
@@ -331,7 +328,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.3.0'", SOURCE)
+        self.assertIn("Trace 'START 1.3.1'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -421,7 +418,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.3.0'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.3.1'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)

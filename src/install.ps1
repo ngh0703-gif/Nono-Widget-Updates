@@ -32,7 +32,7 @@ function Die([string]$Message){
 }
 
 try {
-    Log 'install start 1.3.0 status-candidates-updater'
+    Log 'install start 1.3.1 status-candidates-updater'
 
     # TRANSACTIONAL PRE-FLIGHT: parse SOURCE scripts before touching the
     # currently installed working version. If this build has a syntax error,
@@ -105,7 +105,7 @@ try {
       Where-Object { $_.Name -match '(?i)Nono|노노' } |
       ForEach-Object { try { Remove-Item $_.FullName -Force } catch {} }
 
-    # v1.3.0: create a user-data backup before overwriting the installed core.
+    # v1.3.1: create a user-data backup before overwriting the installed core.
     # This intentionally includes only settings/history/layout profiles, not large WebView2 caches.
     try {
         $BackupsDir=Join-Path $InstallDir 'backups'
@@ -258,16 +258,16 @@ try {
     $running=@(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine -match '(?i)(RunWidget|NonoWidget)\.ps1' })
     if($running.Count -gt 1){ throw "중복 위젯 프로세스 감지: $($running.Count)개" }
 
-    Log 'install completed 1.3.0'
+    Log 'install completed 1.3.1'
     [System.Windows.Forms.MessageBox]::Show(
-        "노노 위젯 v1.3.0 설치 완료.`r`n`r`n" +
+        "노노 위젯 v1.3.1 설치 완료.`r`n`r`n" +
         "회사컴 로그인 테스트:`r`n" +
         "1. 노노 열기 → [어제 테스트판 로그인]`r`n" +
         "2. 반드시 별도 창 '노노 깨끗한 WebView2 로그인 테스트 v0.3.17'이 떠야 함`r`n" +
         "3. 그 별도 창 안에서 Google 로그인`r`n" +
         "4. 로그인 후 [로그인 적용 → 메인 위젯 연결]`r`n`r`n" +
         "이번 버전은 로그인 테스트가 실패해도 메인 위젯을 자동 재실행하지 않습니다.",
-        '노노 위젯 v1.3.0'
+        '노노 위젯 v1.3.1'
     ) | Out-Null
     exit 0
 } catch {

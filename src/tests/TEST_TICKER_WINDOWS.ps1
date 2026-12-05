@@ -67,15 +67,15 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v0.3.18.11 uses one independent floating ticker with automatic taskbar
-# docking. Shell_TrayWnd parenting must never be invoked by production code.
+# v1.3.1 pseudo-docks one independent top-level ticker immediately adjacent
+# to the taskbar. Production must never parent or own it to Shell_TrayWnd.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Update-TickerAutoDockState'){throw 'AutoDock state handler missing'}
 if($sourceText -match '\[NonoNative\]::AttachToTaskbar\('){throw 'Production must not parent ticker into Shell_TrayWnd'}
 if($sourceText -notmatch 'TrayTickerDocked'){throw 'Docked state persistence missing'}
 if($sourceText -notmatch '\$dock=\$task\.Contains\(\$cur\)'){throw 'Release-point-only dock/undock contract missing'}
 if($sourceText -match 'Contains\(\[System\.Drawing\.Point\]::new\(\$cx,\$cy\)\)'){throw 'Legacy overlap-based redock heuristic remains'}
-if($sourceText -notmatch 'IsFormVisibleAtCenter'){throw 'Conditional z-order visibility probe missing'}
+if($sourceText -notmatch 'Get-NonoPseudoDockBounds'){throw 'Pseudo-dock bounds helper missing'}
 if($sourceText -notmatch 'Remove-NonoBriefingMarker'){throw 'Visible briefing marker sanitizer missing'}
 if($sourceText -notmatch 'function messageId\(node\)'){throw 'Recovery message-id extractor missing'}
 if($sourceText -notmatch 'history duplicate suppressed cross-path'){throw 'Cross-path persistence dedupe missing'}
@@ -89,7 +89,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.3\.0'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.3\.1'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -99,7 +99,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.3\.0'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.3\.1'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
@@ -107,11 +107,13 @@ if($hideFn.Groups['b'].Value -notmatch 'TrayTickerEnabled'){throw 'Tray button m
 if($hideFn.Groups['b'].Value -notmatch 'Show-TickerMiniWindow'){throw 'Tray button must show the floating ticker when it is enabled but hidden'}
 if($hideFn.Groups['b'].Value -notmatch 'Tray button hides only the main board'){throw 'Tray-button preservation contract marker missing'}
 if($sourceText -notmatch 'RowStyle\(\[System\.Windows\.Forms\.SizeType\]::Percent,100\)'){throw 'Floating ticker 100% row layout missing'}
+if($sourceText -notmatch 'settingsWA\.Height-24'){throw 'Settings window work-area height clamp missing'}
+if($sourceText -notmatch '\$settingsRoot\.Controls\.Add\(\$Buttons,0,1\)'){throw 'Fixed settings footer missing'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 $autoDockFn=[regex]::Match($sourceText,'function Update-TickerAutoDockState\s*\{(?<b>[\s\S]*?)\r?\n\}')
-if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -notmatch 'SetTaskbarOwner'){throw 'AutoDock must bind Shell_TrayWnd as owner'}
+if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -match 'SetTaskbarOwner|AttachToTaskbar'){throw 'AutoDock must not bind to Shell_TrayWnd'}
 $posFn=[regex]::Match($sourceText,'function Position-TickerMiniWindow\s*\{(?<b>[\s\S]*?)\r?\n\}')
-if($posFn.Success -and $posFn.Groups['b'].Value -notmatch 'SetTaskbarOwner'){throw 'Docked positioning must restore Shell_TrayWnd owner'}
+if($posFn.Success -and $posFn.Groups['b'].Value -match 'SetTaskbarOwner|AttachToTaskbar'){throw 'Docked positioning must stay top-level'}
 
 
 # Markerless structural briefings now require at least five marked parts.
