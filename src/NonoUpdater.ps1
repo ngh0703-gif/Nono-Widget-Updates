@@ -14,8 +14,19 @@ function FailU([string]$s){LogU ('ERROR '+$s);[System.Windows.Forms.MessageBox]:
 try{
     LogU ("update helper start target=$TargetVersion package=$Package")
     if($ParentPid -gt 0){
-        try{Wait-Process -Id $ParentPid -Timeout 25 -ErrorAction SilentlyContinue}catch{}
-        Start-Sleep -Milliseconds 700
+        # Do not race the still-running WinForms/WebView2 host.  A previous
+        # updater ignored Wait-Process timeout and let install.ps1 force-kill
+        # the parent PowerShell, which can surface Windows crash-report UI.
+        $deadline=(Get-Date).AddSeconds(35)
+        while((Get-Date) -lt $deadline){
+            $p=Get-Process -Id $ParentPid -ErrorAction SilentlyContinue
+            if($null -eq $p){break}
+            Start-Sleep -Milliseconds 250
+        }
+        if($null -ne (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)){
+            throw "기존 노노 위젯이 정상 종료되지 않아 업데이트를 중단했습니다. PID=$ParentPid"
+        }
+        Start-Sleep -Milliseconds 350
     }
     if(-not(Test-Path -LiteralPath $Package)){throw '업데이트 ZIP을 찾을 수 없습니다.'}
     $tmp=Join-Path $env:TEMP ('NonoUpdate_'+[guid]::NewGuid().ToString('N'))
@@ -26,7 +37,8 @@ try{
     LogU ('running installer '+$installer.FullName)
     # Hand off the installer and exit. Older builds waited for the child
     # PowerShell and could leave one updater process resident after every update.
-    Start-Process powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',$installer.FullName) -WindowStyle Hidden | Out-Null
+    $pw=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    Start-Process -FilePath $pw -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',$installer.FullName) -WindowStyle Hidden | Out-Null
     LogU 'installer handed off; updater exiting without wait'
     exit 0
 }catch{
