@@ -103,7 +103,7 @@ if($sourceText -notmatch 'WS_CLIPSIBLINGS' -or $sourceText -notmatch 'WS_CLIPCHI
 if($sourceText -notmatch 'RaiseTaskbarChild'){throw 'Taskbar child Z-order maintenance missing'}
 if($sourceText -notmatch 'style &= ~WS_POPUP' -or $sourceText -notmatch 'style \|= WS_CHILD'){throw 'WS_CHILD taskbar semantics missing'}
 if($sourceText -notmatch 'ScreenToClient'){throw 'Taskbar client coordinate conversion missing'}
-if($sourceText -notmatch 'taskbar-popup-host-rebound'){throw 'Explorer taskbar host rebind recovery missing'}
+if($sourceText -notmatch 'taskbar-child-host-rebound'){throw 'Explorer taskbar child rebind recovery missing'}
 if($sourceText -match '\[NonoNative\]::ForceTopMostAboveTaskbar\(\$f\)'){throw 'Docked mode must not fight Explorer with TopMost Z-order pulses'}
 if($sourceText -notmatch 'taskbar child layered attach ok'){throw 'Taskbar child attach logging missing'}
 if($sourceText -notmatch 'function Test-NonoTickerRectOnTaskbar'){throw 'Taskbar geometry dock-state recovery helper missing'}
