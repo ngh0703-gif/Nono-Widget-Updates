@@ -164,6 +164,9 @@ public static class NonoNative
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr GetParent(IntPtr hWnd);
 
+    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool ScreenToClient(IntPtr hWnd, ref Point lpPoint);
 
@@ -213,11 +216,17 @@ public static class NonoNative
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_FRAMECHANGED = 0x0020;
     private const uint SWP_SHOWWINDOW = 0x0040;
+    private const uint SWP_HIDEWINDOW = 0x0080;
     private const uint SWP_NOSENDCHANGING = 0x0400;
     private const uint RDW_INVALIDATE = 0x0001;
     private const uint RDW_UPDATENOW = 0x0100;
     private const uint RDW_ALLCHILDREN = 0x0080;
     private const uint RDW_FRAME = 0x0400;
+
+    public static string LastTaskbarAttach = "none";
+    public static string LastTaskbarDetach = "none";
+    public static int TaskbarAttachCount = 0;
+    public static int TaskbarDetachCount = 0;
 
     private static IntPtr SetWindowLongPtrCompat(IntPtr hWnd, int nIndex, IntPtr value)
     {
@@ -239,11 +248,19 @@ public static class NonoNative
 
     public static bool AttachChildToTaskbar(Form form, int screenX, int screenY, int width, int height)
     {
-        if (form == null || form.IsDisposed) return false;
+        if (form == null || form.IsDisposed)
+        {
+            LastTaskbarAttach = "rejected:form-missing";
+            return false;
+        }
 
         IntPtr hwnd = form.Handle;
         IntPtr tray = GetTaskbarHandle();
-        if (hwnd == IntPtr.Zero || tray == IntPtr.Zero) return false;
+        if (hwnd == IntPtr.Zero || tray == IntPtr.Zero)
+        {
+            LastTaskbarAttach = "rejected:hwnd-or-taskbar-missing";
+            return false;
+        }
 
         // Microsoft-compatible reparenting: convert to a true child BEFORE
         // SetParent. CLIPSIBLINGS/CLIPCHILDREN keep the hosted surface isolated.
@@ -256,19 +273,36 @@ public static class NonoNative
         long exStyle = GetWindowLongPtrCompat(hwnd, GWL_EXSTYLE).ToInt64();
         exStyle |= WS_EX_LAYERED;
         SetWindowLongPtrCompat(hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
-        if (!SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)) return false;
+        if (!SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA))
+        {
+            LastTaskbarAttach = "failed:layered:" + Marshal.GetLastWin32Error();
+            return false;
+        }
 
         SetParent(hwnd, tray);
-        if (GetParent(hwnd) != tray) return false;
+        if (GetParent(hwnd) != tray)
+        {
+            LastTaskbarAttach = "failed:set-parent:" + Marshal.GetLastWin32Error();
+            return false;
+        }
 
         Point p = new Point(screenX, screenY);
-        if (!ScreenToClient(tray, ref p)) return false;
+        if (!ScreenToClient(tray, ref p))
+        {
+            LastTaskbarAttach = "failed:screen-to-client:" + Marshal.GetLastWin32Error();
+            return false;
+        }
 
         IntPtr rgn = CreateRectRgn(0, 0, Math.Max(1, width), Math.Max(1, height));
-        if (rgn == IntPtr.Zero) return false;
+        if (rgn == IntPtr.Zero)
+        {
+            LastTaskbarAttach = "failed:create-region:" + Marshal.GetLastWin32Error();
+            return false;
+        }
         if (SetWindowRgn(hwnd, rgn, true) == 0)
         {
             DeleteObject(rgn);
+            LastTaskbarAttach = "failed:set-region:" + Marshal.GetLastWin32Error();
             return false;
         }
         // On success SetWindowRgn owns the region handle.
@@ -282,6 +316,17 @@ public static class NonoNative
             hwnd, IntPtr.Zero, IntPtr.Zero,
             RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN | RDW_FRAME);
 
+        if (placed)
+        {
+            TaskbarAttachCount++;
+            LastTaskbarAttach = string.Format(
+                "ok:{0:o}:hwnd=0x{1:X}:tray=0x{2:X}:client={3},{4},{5}x{6}",
+                DateTime.UtcNow, hwnd.ToInt64(), tray.ToInt64(), p.X, p.Y, width, height);
+        }
+        else
+        {
+            LastTaskbarAttach = "failed:set-window-pos:" + Marshal.GetLastWin32Error();
+        }
         return placed;
     }
 
@@ -297,13 +342,26 @@ public static class NonoNative
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 
-    public static bool DetachChildFromTaskbar(Form form, int screenX, int screenY, int width, int height)
+    public static bool DetachChildFromTaskbar(Form form, int screenX, int screenY, int width, int height, bool showWindow)
     {
-        if (form == null || form.IsDisposed) return false;
+        if (form == null || form.IsDisposed)
+        {
+            LastTaskbarDetach = "rejected:form-missing";
+            return false;
+        }
         IntPtr hwnd = form.Handle;
-        if (hwnd == IntPtr.Zero) return false;
+        if (hwnd == IntPtr.Zero)
+        {
+            LastTaskbarDetach = "rejected:hwnd-missing";
+            return false;
+        }
 
         SetParent(hwnd, IntPtr.Zero);
+        if (GetParent(hwnd) != IntPtr.Zero)
+        {
+            LastTaskbarDetach = "failed:clear-parent:" + Marshal.GetLastWin32Error();
+            return false;
+        }
         SetWindowRgn(hwnd, IntPtr.Zero, true);
 
         long style = GetWindowLongPtrCompat(hwnd, GWL_STYLE).ToInt64();
@@ -311,10 +369,30 @@ public static class NonoNative
         style |= WS_POPUP;
         SetWindowLongPtrCompat(hwnd, GWL_STYLE, new IntPtr(style));
 
-        return SetWindowPos(
+        uint visibilityFlag = showWindow ? SWP_SHOWWINDOW : SWP_HIDEWINDOW;
+        bool placed = SetWindowPos(
             hwnd, IntPtr.Zero,
             screenX, screenY, width, height,
-            SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            SWP_NOACTIVATE | SWP_FRAMECHANGED | visibilityFlag);
+        if (placed)
+        {
+            TaskbarDetachCount++;
+            LastTaskbarDetach = string.Format(
+                "ok:{0:o}:hwnd=0x{1:X}:show={2}:screen={3},{4},{5}x{6}",
+                DateTime.UtcNow, hwnd.ToInt64(), showWindow, screenX, screenY, width, height);
+        }
+        else
+        {
+            LastTaskbarDetach = "failed:set-window-pos:" + Marshal.GetLastWin32Error();
+        }
+        return placed;
+    }
+
+    private static string WindowClassName(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return "none";
+        var value = new System.Text.StringBuilder(256);
+        return GetClassName(hwnd, value, value.Capacity) > 0 ? value.ToString() : "unknown";
     }
 
     public static IntPtr GetRawParent(Form form)
@@ -429,6 +507,10 @@ public static class NonoNative
         bool topmost = false;
         bool layered = false;
         IntPtr rawParent = IntPtr.Zero;
+        IntPtr taskbar = IntPtr.Zero;
+        long style = 0;
+        long exStyle = 0;
+        string parentClass = "none";
         int z = 0;
         try { nativeVisible = IsWindowVisible(form.Handle); } catch { }
         try { iconic = IsIconic(form.Handle); } catch { }
@@ -436,12 +518,18 @@ public static class NonoNative
         try { topmost = IsFormNativeTopMost(form); } catch { }
         try { layered = IsFormLayered(form); } catch { }
         try { rawParent = GetRawParent(form); } catch { }
+        try { taskbar = GetTaskbarHandle(); } catch { }
+        try { style = GetWindowLongPtrCompat(form.Handle, GWL_STYLE).ToInt64(); } catch { }
+        try { exStyle = GetWindowLongPtrCompat(form.Handle, GWL_EXSTYLE).ToInt64(); } catch { }
+        try { parentClass = WindowClassName(rawParent); } catch { }
         try { z = GetFormTaskbarZOrder(form); } catch { }
 
         return string.Format(
-            "hwnd=0x{0:X} wfVisible={1} nativeVisible={2} iconic={3} cloaked={4} topmost={5} layered={6} rawParent=0x{7:X} zVsTaskbar={8} rect={9},{10},{11}x{12}",
+            "hwnd=0x{0:X} wfVisible={1} nativeVisible={2} iconic={3} cloaked={4} topmost={5} layered={6} rawParent=0x{7:X} parentClass={8} taskbar=0x{9:X} style=0x{10:X} exstyle=0x{11:X} zVsTaskbar={12} rect={13},{14},{15}x{16} attachCount={17} detachCount={18} lastAttach={19} lastDetach={20}",
             form.Handle.ToInt64(), form.Visible, nativeVisible, iconic, cloaked,
-            topmost, layered, rawParent.ToInt64(), z, r.Left, r.Top, r.Width, r.Height);
+            topmost, layered, rawParent.ToInt64(), parentClass, taskbar.ToInt64(),
+            style, exStyle, z, r.Left, r.Top, r.Width, r.Height,
+            TaskbarAttachCount, TaskbarDetachCount, LastTaskbarAttach, LastTaskbarDetach);
     }
 
     private static bool IsVisibleWindowClass(string className)
@@ -560,8 +648,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.10'
-$script:AppVersion='1.4.10'
+Trace 'START 1.4.11'
+$script:AppVersion='1.4.11'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -7059,7 +7147,7 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
                 }
             }else{
                 if($script:TickerMiniHosted){
-                    [void][NonoNative]::DetachChildFromTaskbar($f,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
+                    [void][NonoNative]::DetachChildFromTaskbar($f,$rr.Left,$rr.Top,$rr.Width,$rr.Height,$true)
                 }
                 $script:TickerMiniHosted=$false
                 $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
@@ -7103,6 +7191,36 @@ function Reset-TickerMiniDefaultSize {
         }
         Log 'mini ticker reset to default 620x38'
     }catch{Log ('mini ticker reset failed: '+$_.Exception.Message)}
+}
+
+function Start-TickerMiniInteractiveTopLevel([string]$Reason='interaction') {
+    if($null -eq $script:TickerMiniForm -or $script:TickerMiniForm.IsDisposed){return $false}
+    $f=$script:TickerMiniForm
+    try{
+        $rr=[NonoNative]::GetFormScreenRect($f)
+        if($rr.Width -le 0 -or $rr.Height -le 0){return $false}
+
+        $rawParent=[NonoNative]::GetRawParent($f)
+        if($script:TickerMiniHosted -or $rawParent -ne [IntPtr]::Zero){
+            $detached=[NonoNative]::DetachChildFromTaskbar($f,$rr.Left,$rr.Top,$rr.Width,$rr.Height,$true)
+            if(-not $detached){
+                Log ('mini ticker interactive detach failed reason='+$Reason+' state='+[NonoNative]::DescribeFormState($f))
+                return $false
+            }
+        }
+
+        $script:TickerMiniHosted=$false
+        $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
+        $script:S.TrayTickerDocked=$false
+        $f.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+        $f.TopMost=[bool]$script:S.TrayTickerTopMost
+        if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
+        Log ('mini ticker interactive top-level ready reason='+$Reason)
+        return $true
+    }catch{
+        Log ('mini ticker interactive top-level failed reason='+$Reason+' :: '+$_.Exception.ToString())
+        return $false
+    }
 }
 
 function Ensure-TickerMiniWindow {
@@ -7160,11 +7278,12 @@ function Ensure-TickerMiniWindow {
         param($sender,$e)
         if($e.Button -eq [System.Windows.Forms.MouseButtons]::Left){
             try{
+                if(-not (Start-TickerMiniInteractiveTopLevel 'resize')){return}
                 [NonoNative]::BeginResize($script:TickerMiniForm,17)
                 # Resize the existing browser in place. Do NOT rebuild its HTML;
                 # this preserves the exact current ticker travel position.
-                Update-TickerAutoDockState $false $true
-            }catch{}
+                Update-TickerAutoDockState $true $true
+            }catch{Log ('mini ticker resize failed: '+$_.Exception.ToString())}
         }
     })
     $resize.Add_Paint({
@@ -7182,15 +7301,7 @@ function Ensure-TickerMiniWindow {
         param($sender,$e)
         if($e.Button -eq [System.Windows.Forms.MouseButtons]::Left){
             try{
-                if($script:TickerMiniHosted){
-                    $rr=[NonoNative]::GetFormScreenRect($script:TickerMiniForm)
-                    [void][NonoNative]::DetachChildFromTaskbar($script:TickerMiniForm,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
-                }
-                $script:TickerMiniHosted=$false
-                $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
-                $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
-                $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
-                $script:S.TrayTickerDocked=$false
+                if(-not (Start-TickerMiniInteractiveTopLevel 'move')){return}
                 [NonoNative]::BeginMove($script:TickerMiniForm)
                 # If released on the taskbar, snap immediately adjacent to it.
                 Update-TickerAutoDockState $true $true
@@ -7347,7 +7458,7 @@ function Position-TickerMiniWindow {
         if(-not [bool]$script:S.TrayTickerDocked){
             if($script:TickerMiniHosted){
                 $rr0=[NonoNative]::GetFormScreenRect($f)
-                [void][NonoNative]::DetachChildFromTaskbar($f,$rr0.Left,$rr0.Top,$rr0.Width,$rr0.Height)
+                [void][NonoNative]::DetachChildFromTaskbar($f,$rr0.Left,$rr0.Top,$rr0.Width,$rr0.Height,$true)
             }
             $script:TickerMiniHosted=$false
             $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
@@ -7519,7 +7630,10 @@ function Show-TickerMiniWindow {
     Ensure-TickerMiniWindow
     $script:TickerMiniActive=$true
 
-    # Create/show a normal live HWND first; only then convert/reparent it.
+    # A hide-to-main transition always leaves a hidden, detached top-level HWND.
+    # Show that same HWND first; only then convert/reparent it. This keeps the
+    # WinForms Visible property and native WS_VISIBLE state synchronized across
+    # every main -> tray -> main -> tray cycle.
     if(-not $script:TickerMiniForm.Visible){$script:TickerMiniForm.Show()}
     Position-TickerMiniWindow
     $script:TickerMiniForm.TopMost=(-not [bool]$script:S.TrayTickerDocked -and [bool]$script:S.TrayTickerTopMost)
@@ -7558,13 +7672,17 @@ function Hide-TickerMiniWindow([string]$Reason='unspecified') {
                 $script:S.TrayTickerWidth=$rr.Width
                 $script:S.TrayTickerHeight=$rr.Height
             }
-            $script:TickerMiniForm.Hide()
-            if($script:TickerMiniHosted){
+            # Detach while the HWND is still live, but explicitly keep it hidden.
+            # v1.4.10 called Hide() first and then detached with SWP_SHOWWINDOW,
+            # desynchronizing WinForms Visible from the native HWND on cycle two.
+            $rawParent=[NonoNative]::GetRawParent($script:TickerMiniForm)
+            if($script:TickerMiniHosted -or $rawParent -ne [IntPtr]::Zero){
                 [void][NonoNative]::DetachChildFromTaskbar(
-                    $script:TickerMiniForm,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
+                    $script:TickerMiniForm,$rr.Left,$rr.Top,$rr.Width,$rr.Height,$false)
                 $script:TickerMiniHosted=$false
                 $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
             }
+            $script:TickerMiniForm.Hide()
         }
     }catch{}
     # Main ticker is deliberately re-rendered only after the main form is

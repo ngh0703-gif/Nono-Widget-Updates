@@ -174,6 +174,23 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("Start-MiniTickerAnimation", resize.group("body"))
         self.assertIn("Update-TickerAutoDockState", resize.group("body"))
 
+    def test_taskbar_child_interactions_detach_before_system_move_resize(self):
+        helper = re.search(r"function Start-TickerMiniInteractiveTopLevel.*?function Ensure-TickerMiniWindow", SOURCE, re.S)
+        self.assertIsNotNone(helper)
+        self.assertIn("DetachChildFromTaskbar", helper.group(0))
+        self.assertIn("$true", helper.group(0))
+        self.assertIn("Start-TickerMiniInteractiveTopLevel 'resize'", SOURCE)
+        self.assertIn("Start-TickerMiniInteractiveTopLevel 'move'", SOURCE)
+
+    def test_main_restore_detaches_hidden_without_native_reshow(self):
+        hide = re.search(r"function Hide-TickerMiniWindow.*?function Hide-ToTray", SOURCE, re.S)
+        self.assertIsNotNone(hide)
+        body = hide.group(0)
+        self.assertIn("DetachChildFromTaskbar", body)
+        self.assertIn("$false", body)
+        self.assertLess(body.index("DetachChildFromTaskbar"), body.index("$script:TickerMiniForm.Hide()"))
+        self.assertIn("SWP_HIDEWINDOW", SOURCE)
+
     def test_history_current_answer_button_has_room_for_single_line(self):
         self.assertIn("ColumnStyle([System.Windows.Forms.SizeType]::Absolute,120)", SOURCE)
         self.assertIn("$mainWhole.Text=if($mainExcluded){if($manual){'현재 답변 표시'}else{'상태판 표시'}}elseif($manual){'현재 답변 숨김'}else{'상태판 숨김'}", SOURCE)
@@ -366,7 +383,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.10'", SOURCE)
+        self.assertIn("Trace 'START 1.4.11'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -600,7 +617,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.10'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.11'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
