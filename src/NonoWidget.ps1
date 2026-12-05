@@ -475,8 +475,9 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.3.2'
-$script:AppVersion='1.3.2'
+Trace 'START 1.3.3'
+$script:AppVersion='1.3.3'
+$script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
     [pscustomobject]@{
@@ -1590,7 +1591,7 @@ function Get-HistoryRecoveryExtractScript([int]$Limit) {
     const d=head.indexOf('자세히 보기');
     if(d>0)head=head.slice(0,d);
     let lines=norm(head).replace(/^(오전|오후)\s*\d{1,2}:\d{2}\s*/u,'').split(/\n+/u).map(x=>x.trim()).filter(Boolean);
-    if(lines.length<4){
+    if(lines.length<5){
       const re=/(?:^|\s)((?:\p{Extended_Pictographic}|\p{Emoji_Presentation}|[\u25B6\u25B8\u25CF\u25A0\u25C6])(?:\uFE0E|\uFE0F)?)(?=\s)/gu;
       const starts=[];let m;
       while((m=re.exec(head))!==null){const p=m.index+m[0].length-m[1].length;if(!starts.includes(p))starts.push(p);}
@@ -1600,7 +1601,7 @@ function Get-HistoryRecoveryExtractScript([int]$Limit) {
         if(chunks.length>lines.length)lines=chunks;
       }
     }
-    return lines.map(x=>x.replace(/\[([^\]]+)\]\(https?:\/\/[^\)]+\)/gu,'$1').replace(/\*\*([^*]+)\*\*/gu,'$1').replace(/\*([^*]+)\*/gu,'$1').replace(/^[•\-]\s*/u,'').trim()).filter(Boolean).slice(0,4);
+    return lines.map(x=>x.replace(/\[([^\]]+)\]\(https?:\/\/[^\)]+\)/gu,'$1').replace(/\*\*([^*]+)\*\*/gu,'$1').replace(/\*([^*]+)\*/gu,'$1').replace(/^[•\-]\s*/u,'').trim()).filter(Boolean).slice(0,5);
   }
   function timestamp(node){
     try{
@@ -2014,9 +2015,9 @@ function Get-WebViewExtractScript {
     // First trust real rendered line breaks.
     let lines = head.split(/\n+/u).map(x => x.trim()).filter(Boolean);
 
-    // If ChatGPT flattened the four visual rows into one text block,
+    // If ChatGPT flattened the five visual rows into one text block,
     // locate row-leading emoji/pictographs and slice the text at those positions.
-    if (lines.length < 4) {
+    if (lines.length < 5) {
       const markerRe = /(?:^|\s)((?:\p{Extended_Pictographic}|\p{Emoji_Presentation}|[\u25B6\u25B8\u25CF\u25A0\u25C6])(?:\uFE0E|\uFE0F)?)(?=\s)/gu;
       const starts = [];
       let m;
@@ -2036,7 +2037,7 @@ function Get-WebViewExtractScript {
       }
     }
 
-    // Keep only meaningful rows and cap at four.
+    // Keep only meaningful rows and cap at five.
     return lines
       .map(x => x
         .replace(/\[([^\]]+)\]\(https?:\/\/[^\)]+\)/gu, '$1')
@@ -2045,7 +2046,7 @@ function Get-WebViewExtractScript {
         .replace(/^[•\-]\s*/u, '')
         .trim())
       .filter(x => x && x !== '[상태판]')
-      .slice(0, 4);
+      .slice(0, 5);
   }
 
   function messageIdentity(node,text) {
@@ -2198,7 +2199,7 @@ function Get-WebViewObserverScript {
 
     let lines = head.split(/\n+/u).map(x => x.trim()).filter(Boolean);
 
-    if (lines.length < 4) {
+    if (lines.length < 5) {
       const markerRe = /(?:^|\s)((?:\p{Extended_Pictographic}|\p{Emoji_Presentation}|[\u25B6\u25B8\u25CF\u25A0\u25C6])(?:\uFE0E|\uFE0F)?)(?=\s)/gu;
       const starts = [];
       let m;
@@ -2226,7 +2227,7 @@ function Get-WebViewObserverScript {
         .replace(/^[•\-]\s*/u, '')
         .trim())
       .filter(x => x && x !== '[상태판]')
-      .slice(0, 4);
+      .slice(0, 5);
   }
 
   function messageIdentity(node,text) {
@@ -2368,7 +2369,7 @@ function Split-NonoSummaryParts([string]$Text) {
     $value=([string]$Text).Replace("`r",'').Trim()
     $rows=@($value -split "`n" | ForEach-Object { ([string]$_).Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 
-    # Some older history files contain four DOM rows flattened into one value.
+    # Some older history files can contain multiple DOM rows flattened into one value.
     # StringInfo-based splitting works in Windows PowerShell 5.1 as well and
     # avoids the unsupported \x{...} regex form used by the old hotfix.
     if($rows.Count -le 1){
@@ -2396,9 +2397,9 @@ function Normalize-SummaryLines([object[]]$Summary) {
         if($null -eq $item){ continue }
         foreach($s in @(Split-NonoSummaryParts ([string]$item))){
             if(-not $list.Contains([string]$s)){ $list.Add([string]$s) }
-            if($list.Count -ge 4){ break }
+            if($list.Count -ge [int]$script:BriefingSummaryPartLimit){ break }
         }
-        if($list.Count -ge 4){ break }
+        if($list.Count -ge [int]$script:BriefingSummaryPartLimit){ break }
     }
     return $list.ToArray()
 }
@@ -3524,10 +3525,10 @@ function Get-MainSummaryLines([string]$Raw) {
         [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
     )
 
-    # ChatGPT sometimes places all four summary rows inside one DOM paragraph.
+    # ChatGPT sometimes places all five summary rows inside one DOM paragraph.
     # Use a generic Unicode pictograph splitter rather than a fixed emoji list.
     $existingLines=@($s -split "`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if($existingLines.Count -lt 4){
+    if($existingLines.Count -lt 5){
         $genericParts=@(Split-CompactSummaryByUnicodeSymbol $s)
         if($genericParts.Count -gt $existingLines.Count){
             $s=$genericParts -join "`n"
@@ -3546,7 +3547,7 @@ function Get-MainSummaryLines([string]$Raw) {
         if($clean.StartsWith('> ')){ $clean=$clean.Substring(2).Trim() }
 
         $result.Add($clean)
-        if($result.Count -ge 4){ break }
+        if($result.Count -ge [int]$script:BriefingSummaryPartLimit){ break }
     }
 
     # If the DOM gave us one giant line despite all fallbacks, keep the panel
@@ -3617,7 +3618,7 @@ function Get-MainDetailText([string]$Raw,[object[]]$SummaryLines=$null) {
     }
 
     # Fallback for an answer that does not literally contain "자세히 보기":
-    # remove up to the four summary rows from the beginning if possible.
+    # remove up to the five summary rows from the beginning if possible.
     $detail=$text
     foreach($s in @(Normalize-SummaryLines $SummaryLines)){
         if([string]::IsNullOrWhiteSpace($s)){ continue }
@@ -5275,7 +5276,7 @@ function Build-NonoDetailHtml(
         }
 
         $safe=Convert-InlineNonoMarkupToHtml $trim
-        $cls = if($nonEmptyIndex -lt 4){ 'summary' } else { 'paragraph' }
+        $cls = if($nonEmptyIndex -lt 5){ 'summary' } else { 'paragraph' }
         $parts.Add('<div class="' + $cls + '">' + $safe + '</div>')
         $nonEmptyIndex++
     }
@@ -5415,7 +5416,7 @@ $Body.AllowWebBrowserDrop = $false
 $Root.Controls.Add($Body,0,2)
 
 
-# Load the separately cached four-line summary first.
+# Load the separately cached five-line summary first.
 try {
     if(Test-Path $WebView2SummaryPath){
         $cachedSummaryJson=Get-Content $WebView2SummaryPath -Raw -Encoding UTF8
@@ -5486,7 +5487,7 @@ $Hide.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $Footer.Controls.Add($Hide,2,0)
 
 $Hint = New-Object System.Windows.Forms.Label
-$Hint.Text = '최신 노노 답변 상단 4줄 요약'
+$Hint.Text = '최신 노노 답변 상단 5줄 요약'
 $Hint.Dock = [System.Windows.Forms.DockStyle]::Fill
 $Hint.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
 $Hint.AutoEllipsis = $true
@@ -5921,7 +5922,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.3.2 진단
+노노 위젯 v1.3.3 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -6653,7 +6654,7 @@ function Show-DetailedPopup([string]$Title,[string]$Raw) {
         $root.Controls.Add($body,0,1)
 
         # Alert popup mirrors the main status panel:
-        # optional four-line summary at top + full detailed answer below, scrollable.
+        # optional five-line summary at top + full detailed answer below, scrollable.
         $popupSummary=@()
         if([string]$Raw -eq [string]$script:MainRawText -and $script:MainSummaryLines.Count -gt 0){
             $popupSummary=@($script:MainSummaryLines)
@@ -6703,7 +6704,7 @@ function Show-DetailedPopup([string]$Title,[string]$Raw) {
 
         $hint = New-Object System.Windows.Forms.Label
         $effectText = if([string]$script:S.DetailCloseEffect -eq 'Fade'){'페이드'}else{'즉시'}
-        $modeText = if([bool]$script:S.DetailCompactEnabled){'4줄 요약 + 전체 내용'}else{'전체 내용'}
+        $modeText = if([bool]$script:S.DetailCompactEnabled){'5줄 요약 + 전체 내용'}else{'전체 내용'}
         $hint.Text = if($autoSeconds -gt 0){"$modeText · $autoSeconds초 후 $effectText 종료"}else{"$modeText · 자동 종료 안 함"}
         $hint.Font = Safe-Font $detailFontName ([single][Math]::Max(8,($detailFontSize-2)))
         $hint.ForeColor = [System.Drawing.Color]::FromArgb(125,130,140)
@@ -7113,7 +7114,7 @@ function Build-NotificationPreview([string]$Raw) {
         if($s -eq '[상태판]'){ continue }
         if($s.Length -gt 70){ $s = $s.Substring(0,67) + '...' }
         $picked.Add($s)
-        if($picked.Count -ge 4){ break }
+        if($picked.Count -ge [int]$script:BriefingSummaryPartLimit){ break }
     }
 
     if($picked.Count -eq 0){ return '새 노노 메시지가 도착했습니다.' }
@@ -8018,7 +8019,7 @@ function Show-Settings {
     $ContentPanel.Padding=New-Object System.Windows.Forms.Padding(0,4,0,0)
 
     $CompactCheck=New-Object System.Windows.Forms.CheckBox
-    $CompactCheck.Text='알림창 상단 4줄 요약 표시 — 아래에는 전체 답변을 스크롤로 표시'
+    $CompactCheck.Text='알림창 상단 5줄 요약 표시 — 아래에는 전체 답변을 스크롤로 표시'
     $CompactCheck.Checked=[bool]$script:S.DetailCompactEnabled
     $CompactCheck.AutoSize=$true
     $CompactCheck.Margin=New-Object System.Windows.Forms.Padding(0,0,0,7)

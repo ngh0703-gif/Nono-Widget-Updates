@@ -73,6 +73,9 @@ if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode
 if($sourceText -notmatch 'function Update-TickerAutoDockState'){throw 'AutoDock state handler missing'}
 if($sourceText -match '\[NonoNative\]::AttachToTaskbar\('){throw 'Production must not parent ticker into Shell_TrayWnd'}
 if($sourceText -notmatch 'TrayTickerDocked'){throw 'Docked state persistence missing'}
+if($sourceText -notmatch '\$script:BriefingSummaryPartLimit=5'){throw 'Five-part briefing summary limit missing'}
+if($sourceText -match 'Count -ge 4' -or $sourceText -match 'Count -lt 4' -or $sourceText -match 'nonEmptyIndex -lt 4'){throw 'Legacy four-part summary limit remains'}
+if($sourceText -notmatch '상단 5줄 요약'){throw 'Five-line summary UI text missing'}
 if($sourceText -notmatch '\$dock=\$task\.Contains\(\$cur\)'){throw 'Release-point-only dock/undock contract missing'}
 if($sourceText -match 'Contains\(\[System\.Drawing\.Point\]::new\(\$cx,\$cy\)\)'){throw 'Legacy overlap-based redock heuristic remains'}
 if($sourceText -notmatch 'Get-NonoPseudoDockBounds'){throw 'Pseudo-dock bounds helper missing'}
@@ -91,7 +94,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.3\.2'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.3\.3'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -101,7 +104,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.3\.2'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.3\.3'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
