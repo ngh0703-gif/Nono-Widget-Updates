@@ -108,6 +108,11 @@ if($sourceText -match 'StartTaskbarZOrderWatch|StopTaskbarZOrderWatch'){throw 'L
 if($sourceText -notmatch 'StartOverlayShellWatch' -or $sourceText -notmatch 'StopOverlayShellWatch'){throw 'Overlay-only shell event watch missing'}
 if($sourceText -notmatch 'EVENT_OBJECT_SHOW' -or $sourceText -notmatch 'EVENT_OBJECT_REORDER'){throw 'Overlay shell SHOW/REORDER event range missing'}
 if($sourceText -notmatch 'Invoke-TickerMiniOverlayReassert'){throw 'Overlay shell reassert helper missing'}
+$overlayReassertFn=[regex]::Match($sourceText,'function Invoke-TickerMiniOverlayReassert.*?function Update-TickerAutoDockState',[Text.RegularExpressions.RegexOptions]::Singleline)
+if(-not $overlayReassertFn.Success){throw 'Overlay reassert function missing'}
+if($overlayReassertFn.Value -match 'Refresh-TickerMiniTaskbarPlacement'){throw 'Overlay reassert must not refresh geometry'}
+if($overlayReassertFn.Value -notmatch 'ReassertTopMostNoActivate'){throw 'Overlay reassert must use no-redraw Z-order refresh'}
+if($overlayReassertFn.Value -notmatch '\.Enabled'){throw 'Overlay shell event burst debounce missing'}
 if($sourceText -match '\$timer\.Interval=750'){throw 'Legacy polling interval remains'}
 if($sourceText -match 'catch \{\}[ \t]+try'){throw 'Collapsed try/catch lines remain'}
 if($sourceText -notmatch 'Remove-NonoBriefingMarker'){throw 'Visible briefing marker sanitizer missing'}
@@ -123,7 +128,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.16'"){throw 'v1.4.15 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.17'"){throw 'v1.4.15 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -133,7 +138,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.16'''){throw 'v1.4.15 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.17'''){throw 'v1.4.15 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
