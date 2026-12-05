@@ -1,7 +1,7 @@
 diff --git a/NonoWidget.ps1 b/NonoWidget.ps1
 --- a/NonoWidget.ps1
 +++ b/NonoWidget.ps1
-@@ -175,11 +175,17 @@ public static class NonoNative
+@@ -175,11 +175,18 @@ public static class NonoNative
          return (GetWindowLong(form.Handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
      }
  
@@ -51,7 +51,7 @@ diff --git a/NonoWidget.ps1 b/NonoWidget.ps1
      $f.Add_VisibleChanged({
          try{
              if($script:TickerMiniActive -and -not $f.Visible){
-@@ -6989,15 +7005,55 @@ function Start-TickerMiniHealthGuard {
+@@ -6989,12 +7005,59 @@ function Start-TickerMiniHealthGuard {
      $timer.Add_Tick({
          try{
              if(-not $script:TickerMiniActive){return}
@@ -167,7 +167,7 @@ diff --git a/tests/test_ticker_contract.py b/tests/test_ticker_contract.py
          ):
              self.assertIn(token, SOURCE)
          for token in (
-@@ -543,6 +546,8 @@ class TickerContractTests(unittest.TestCase):
+@@ -543,5 +546,7 @@ class TickerContractTests(unittest.TestCase):
              "$f.TopMost=[bool]$script:S.TrayTickerTopMost        }else{        }",
              "catch {}    try",
 +            'FindWindow("XamlExplorerHostIslandWindow"',
@@ -175,7 +175,7 @@ diff --git a/tests/test_ticker_contract.py b/tests/test_ticker_contract.py
          ):
              self.assertNotIn(token, SOURCE)
  
-@@ -579,7 +584,7 @@ class TickerContractTests(unittest.TestCase):
+@@ -579,8 +584,8 @@ class TickerContractTests(unittest.TestCase):
          self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
  
      def test_v12_one_click_updater_framework_present(self):
