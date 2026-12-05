@@ -400,8 +400,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.19'
-$script:AppVersion='1.4.19'
+Trace 'START 1.4.20'
+$script:AppVersion='1.4.20'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -5734,11 +5734,35 @@ function Invoke-NonoUpdateCheck([bool]$Silent=$false){
             '-TargetVersion',$latest,
             '-ParentPid',[string]$PID
         )
-        Start-Process powershell.exe -ArgumentList $args -WindowStyle Hidden
+        $pw=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        Start-Process -FilePath $pw -ArgumentList $args -WindowStyle Hidden | Out-Null
+
+        # v1.4.20: graceful update shutdown.  Do not call Environment.Exit(0)
+        # from inside the WinForms/WebView2 event handler: that can tear down
+        # PowerShell while native/COM callbacks are still unwinding and surface
+        # a Windows "PowerShell stopped working" crash dialog.
         $script:ReallyExit=$true
-        try{$Tray.Visible=$false}catch{}
-        try{$Form.Close()}catch{}
-        [Environment]::Exit(0)
+        $script:ExitInProgress=$true
+        try { if($null -ne $script:MainTimer){ $script:MainTimer.Stop() } } catch {}
+        try { if($null -ne $script:TickerMiniOcclusionTimer){ $script:TickerMiniOcclusionTimer.Stop() } } catch {}
+        try { if($null -ne $script:TickerMiniZRepairTimer){ $script:TickerMiniZRepairTimer.Stop() } } catch {}
+        try { if($null -ne $script:SettingsSaveTimer){ $script:SettingsSaveTimer.Stop() } } catch {}
+        try { if($null -ne $script:TickerTimer){ $script:TickerTimer.Stop() } } catch {}
+        try { Stop-HistoryRecovery 'update' } catch {}
+        try { Stop-MiniTickerAnimation } catch {}
+        try { if($null -ne $script:TickerMiniStartupTimer){ $script:TickerMiniStartupTimer.Stop() } } catch {}
+        try { if($null -ne $script:TickerMiniShellRefreshTimer){ $script:TickerMiniShellRefreshTimer.Stop() } } catch {}
+        try { if($null -ne $script:MainTickerRenderTimer){ $script:MainTickerRenderTimer.Stop() } } catch {}
+        try { Close-DetailImmediate } catch {}
+        try { Stop-WebViewBaselineRetry } catch {}
+        try { Stop-WebViewObserverInstallTimer } catch {}
+        try { Shutdown-InternalWebView } catch {}
+        try { Save-Settings } catch {}
+        try { if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){ $script:TickerMiniForm.Hide(); $script:TickerMiniForm.Dispose() } } catch {}
+        try { if($null -ne $Tray){ $Tray.Visible=$false } } catch {}
+        try { if($null -ne $Form -and -not $Form.IsDisposed){ $Form.Close() } } catch {}
+        try { [System.Windows.Forms.Application]::ExitThread() } catch {}
+        Log 'update handoff complete; waiting for normal PowerShell shutdown'
     }catch{
         Log ('update check/apply failed: '+$_.Exception.ToString())
         if(-not $Silent){
