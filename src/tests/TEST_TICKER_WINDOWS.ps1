@@ -168,9 +168,10 @@ if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History rec
 if($sourceText -match 'TaskbarOverflowOpen\s*=|ScheduleTaskbarReassert|OnTaskbarWinEvent|Xaml_WindowedPopupClass'){throw 'Obsolete overflow popup fight code remains'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 $autoDockFn=[regex]::Match($sourceText,'function Update-TickerAutoDockState\s*\{(?<b>[\s\S]*?)\r?\n\}')
-if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -match 'SetTaskbarOwner|AttachToTaskbar'){throw 'AutoDock must not bind to Shell_TrayWnd'}
+if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -notmatch 'SetTaskbarOwner'){throw 'AutoDock must attach taskbar ownership'}
 $posFn=[regex]::Match($sourceText,'function Position-TickerMiniWindow\s*\{(?<b>[\s\S]*?)\r?\n\}')
-if($posFn.Success -and $posFn.Groups['b'].Value -match 'SetTaskbarOwner|AttachToTaskbar'){throw 'Docked positioning must stay top-level'}
+if($posFn.Success -and $posFn.Groups['b'].Value -notmatch 'SetTaskbarOwner'){throw 'Docked positioning must attach taskbar ownership'}
+if($sourceText -match 'SetParent\('){throw 'Ticker must remain a top-level owned window, not a taskbar child'}
 
 
 # Markerless structural briefings now require at least five marked parts.
