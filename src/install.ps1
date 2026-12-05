@@ -17,7 +17,7 @@ $PackageVersion='unknown'
 try{
     $widgetSourcePath=Join-Path $Root 'NonoWidget.ps1'
     $widgetSourceText=Get-Content $widgetSourcePath -Raw -Encoding UTF8
-    $vm=[regex]::Match($widgetSourceText,"\$script:AppVersion\s*=\s*'([^']+)'")
+    $vm=[regex]::Match($widgetSourceText,'\$script:AppVersion\s*=\s*''([^'']+)''')
     if($vm.Success){$PackageVersion=$vm.Groups[1].Value}
 }catch{}
 
