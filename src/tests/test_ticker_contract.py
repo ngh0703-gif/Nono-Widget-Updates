@@ -183,7 +183,8 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("StopTaskbarZOrderWatch", SOURCE)
         self.assertIn("SetWinEventHook", SOURCE)
         self.assertIn("EVENT_OBJECT_REORDER", SOURCE)
-        self.assertIn("EVENT_SYSTEM_FOREGROUND", SOURCE)
+        self.assertNotIn("EVENT_SYSTEM_FOREGROUND", SOURCE)
+        self.assertNotIn("ForegroundWinEventHook", SOURCE)
 
 
     def test_settings_footer_is_fixed_outside_scroll_body(self):
@@ -354,7 +355,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.3.9'", SOURCE)
+        self.assertIn("Trace 'START 1.4.0'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -440,7 +441,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$UpdateCheck.Text='업데이트 확인'", SOURCE)
         self.assertIn("$UpdateCheck.Add_Click({ Invoke-NonoUpdateCheck $false })", SOURCE)
 
-    def test_v139_ticker_handoff_preserves_exact_scroll_position_with_ie11_safe_js(self):
+    def test_v140_ticker_handoff_preserves_exact_scroll_position_with_ie11_safe_js(self):
         for token in (
             "function Capture-TickerPlaybackState", "function Get-TickerResumeJson",
             "window.nonoGetState", "window.nonoFreeze",
@@ -455,7 +456,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("=>", ticker.group(0))
 
 
-    def test_v139_optimization_contract(self):
+    def test_v140_optimization_contract(self):
         self.assertIn("$Timer.Interval=3000", SOURCE)
         self.assertIn("WebViewObserverHeartbeatAt", SOURCE)
         self.assertIn("setInterval(postHeartbeat,45000)", SOURCE)
@@ -466,7 +467,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("WebViewWatchdogTick", SOURCE)
         self.assertNotIn("Load-Status", SOURCE)
 
-    def test_v139_history_recovery_is_manual_only(self):
+    def test_v140_history_recovery_is_manual_only(self):
         self.assertNotIn("HistoryRecoveryEnabled", SOURCE)
         self.assertIn("수동 복구 · 최근", SOURCE)
         nav = re.search(r"add_NavigationCompleted.*?\$script:WebView2Ready", SOURCE, re.S)
@@ -474,20 +475,20 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("Start-HistoryRecovery", nav.group(0))
         self.assertIn("$RecoveryNow.Add_Click", SOURCE)
 
-    def test_v139_history_grid_uses_compact_status_symbols(self):
+    def test_v140_history_grid_uses_compact_status_symbols(self):
         self.assertIn("elseif($wholeExcluded){'X'}", SOURCE)
         self.assertIn("elseif($partsExcluded.Count -gt 0){'△'}", SOURCE)
         self.assertIn("else{'O'}", SOURCE)
         self.assertIn("$grid.Columns['ticker'].FillWeight=12", SOURCE)
         self.assertIn("$grid.Columns['main'].FillWeight=12", SOURCE)
 
-    def test_v139_taskbar_icon_and_legacy_parenting_cleanup(self):
+    def test_v140_taskbar_icon_and_legacy_parenting_cleanup(self):
         self.assertIn("SetCurrentProcessExplicitAppUserModelID", SOURCE)
         self.assertIn("$bf.Icon=New-Object System.Drawing.Icon", SOURCE)
         for token in ("SetParent(", "AttachToTaskbar", "DetachFromTaskbar", "ClearWindowOwner", "IsTaskbarChild"):
             self.assertNotIn(token, SOURCE)
 
-    def test_v139_history_board_layout_persists_size_split_and_columns(self):
+    def test_v140_history_board_layout_persists_size_split_and_columns(self):
         for token in (
             "HistoryBoardSplitDistance", "HistoryBoardMaximized",
             "HistoryBoardColumnWeights", "HistoryBoardColumnOrder",
@@ -501,13 +502,13 @@ class TickerContractTests(unittest.TestCase):
         ):
             self.assertIn(token, SOURCE)
 
-    def test_v139_settings_bottom_rows_have_dpi_safe_room(self):
+    def test_v140_settings_bottom_rows_have_dpi_safe_room(self):
         self.assertIn("$settingsFooter.Height=76", SOURCE)
         self.assertIn("$bottomEdge=40", SOURCE)
         self.assertIn("RowStyle([System.Windows.Forms.SizeType]::Absolute,112)", SOURCE)
         self.assertIn("@(42,58,42,42,42,42,42,44,44,76,64,90,100,92,200,160)", SOURCE)
 
-    def test_v139_history_board_uses_dedicated_layout_file_and_recovery_button(self):
+    def test_v140_history_board_uses_dedicated_layout_file_and_recovery_button(self):
         for token in (
             "$HistoryLayoutPath = Join-Path $AppDir 'history_layout.json'",
             "function Load-HistoryBoardLayout",
@@ -519,17 +520,23 @@ class TickerContractTests(unittest.TestCase):
         ):
             self.assertIn(token, SOURCE)
 
-    def test_v139_taskbar_overflow_popup_is_reasserted_only_after_close(self):
+    def test_v140_taskbar_overflow_popup_is_reasserted_only_after_close(self):
         for token in (
             "Xaml_WindowedPopupClass", "NotifyIconOverflowWindow",
-            "TaskbarOverflowOpen = true", "ScheduleTaskbarReassert(form, 180)",
+            "TopLevelWindowForOverflowXamlIsland",
+            "TaskbarOverflowOpen = true",
+            "ScheduleTaskbarReassert(form, 260)",
+            "ScheduleTaskbarReassert(form, 320)",
             "if (TaskbarOverflowOpen) return",
+            "form.Invalidate(true)",
         ):
             self.assertIn(token, SOURCE)
         z = re.search(r"private static void OnTaskbarWinEvent.*?public static bool StartTaskbarZOrderWatch", SOURCE, re.S)
         self.assertIsNotNone(z)
         self.assertIn("EVENT_OBJECT_HIDE", z.group(0))
         self.assertIn("EVENT_OBJECT_SHOW", z.group(0))
+        self.assertNotIn("EVENT_SYSTEM_FOREGROUND", z.group(0))
+        self.assertNotIn("ScheduleTaskbarReassert(form, 60)", SOURCE)
 
     def test_release_version_matches_windows_preflight_contract(self):
         app = re.search(r"\$script:AppVersion='([^']+)'", SOURCE)
@@ -562,7 +569,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.3.9'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.0'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

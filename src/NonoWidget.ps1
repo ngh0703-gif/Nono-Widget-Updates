@@ -195,16 +195,13 @@ public static class NonoNative
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
-    private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     private const uint EVENT_OBJECT_SHOW = 0x8002;
     private const uint EVENT_OBJECT_HIDE = 0x8003;
     private const uint EVENT_OBJECT_REORDER = 0x8004;
     private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
-    private const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
     private const uint GW_OWNER = 4;
 
     private static IntPtr TaskbarWinEventHook = IntPtr.Zero;
-    private static IntPtr ForegroundWinEventHook = IntPtr.Zero;
     private static WinEventDelegate TaskbarWinEventCallback = null;
     private static WeakReference TaskbarTickerForm = null;
     private static bool TaskbarOverflowOpen = false;
@@ -221,13 +218,21 @@ public static class NonoNative
     {
         if (hwnd == IntPtr.Zero) return false;
         string cls = GetWindowClass(hwnd);
-        if (String.Equals(cls, "NotifyIconOverflowWindow", StringComparison.Ordinal)) return true;
-        if (!String.Equals(cls, "Xaml_WindowedPopupClass", StringComparison.Ordinal)) return false;
 
-        IntPtr tray = FindWindow("Shell_TrayWnd", null);
-        if (tray == IntPtr.Zero) return false;
-        IntPtr owner = GetWindow(hwnd, GW_OWNER);
-        return owner == tray;
+        if (String.Equals(cls, "NotifyIconOverflowWindow", StringComparison.Ordinal) ||
+            String.Equals(cls, "TopLevelWindowForOverflowXamlIsland", StringComparison.Ordinal) ||
+            String.Equals(cls, "XamlExplorerHostIslandWindow", StringComparison.Ordinal))
+            return true;
+
+        if (String.Equals(cls, "Xaml_WindowedPopupClass", StringComparison.Ordinal))
+        {
+            IntPtr tray = FindWindow("Shell_TrayWnd", null);
+            if (tray == IntPtr.Zero) return true;
+            IntPtr owner = GetWindow(hwnd, GW_OWNER);
+            return owner == IntPtr.Zero || owner == tray;
+        }
+
+        return false;
     }
 
     private static void ScheduleTaskbarReassert(Form form, int delayMs)
@@ -256,7 +261,15 @@ public static class NonoNative
                             timer.Dispose();
                             if (Object.ReferenceEquals(TaskbarReassertTimer, timer)) TaskbarReassertTimer = null;
                             if (!TaskbarOverflowOpen && form != null && !form.IsDisposed && form.IsHandleCreated && form.Visible)
+                            {
                                 ReassertTopMostNoActivate(form);
+                                try
+                                {
+                                    form.Invalidate(true);
+                                    form.Update();
+                                }
+                                catch { }
+                            }
                         }
                         catch { }
                     };
@@ -279,33 +292,51 @@ public static class NonoNative
 
         try
         {
-            if (eventType == EVENT_OBJECT_SHOW && IsTaskbarOverflowPopup(hwnd))
-            {
-                TaskbarOverflowOpen = true;
-                return; // Let the shell popup render without fighting it.
-            }
+            bool isFlyout = IsTaskbarOverflowPopup(hwnd);
 
-            if (eventType == EVENT_OBJECT_HIDE && IsTaskbarOverflowPopup(hwnd))
+            if (eventType == EVENT_OBJECT_SHOW)
             {
-                TaskbarOverflowOpen = false;
-                // Explorer can do one more z-order pass after the popup's HIDE
-                // event. Reassert once after that pass instead of polling.
-                ScheduleTaskbarReassert(form, 180);
+                if (isFlyout)
+                {
+                    TaskbarOverflowOpen = true;
+
+                    // Cancel any delayed raise that was armed by an earlier shell
+                    // event. Never fight Explorer while the overflow flyout is open.
+                    try
+                    {
+                        if (TaskbarReassertTimer != null)
+                        {
+                            TaskbarReassertTimer.Stop();
+                            TaskbarReassertTimer.Dispose();
+                            TaskbarReassertTimer = null;
+                        }
+                    }
+                    catch { }
+                }
                 return;
             }
 
-            if (TaskbarOverflowOpen) return;
-
-            if (eventType == EVENT_SYSTEM_FOREGROUND)
+            if (eventType == EVENT_OBJECT_HIDE)
             {
-                ScheduleTaskbarReassert(form, 60);
+                if (isFlyout || TaskbarOverflowOpen)
+                {
+                    TaskbarOverflowOpen = false;
+
+                    // Explorer performs another taskbar z-order/layout pass after
+                    // the flyout closes. Wait until that pass has settled.
+                    ScheduleTaskbarReassert(form, 260);
+                }
                 return;
             }
 
-            // Shell reorder events are useful for Explorer/taskbar rebuilds, but
-            // a short delay avoids the old flicker loop.
             if (eventType == EVENT_OBJECT_REORDER)
-                ScheduleTaskbarReassert(form, 100);
+            {
+                if (TaskbarOverflowOpen) return;
+
+                // Explorer/taskbar rebuilds can put the pseudo-docked ticker
+                // behind Shell_TrayWnd. One delayed raise is enough; no polling.
+                ScheduleTaskbarReassert(form, 320);
+            }
         }
         catch { }
     }
@@ -326,11 +357,7 @@ public static class NonoNative
             EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER,
             IntPtr.Zero, TaskbarWinEventCallback,
             shellPid, 0, WINEVENT_OUTOFCONTEXT);
-        ForegroundWinEventHook = SetWinEventHook(
-            EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
-            IntPtr.Zero, TaskbarWinEventCallback,
-            0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
-        return TaskbarWinEventHook != IntPtr.Zero || ForegroundWinEventHook != IntPtr.Zero;
+        return TaskbarWinEventHook != IntPtr.Zero;
     }
 
     public static void StopTaskbarZOrderWatch()
@@ -339,11 +366,6 @@ public static class NonoNative
         {
             try { UnhookWinEvent(TaskbarWinEventHook); } catch { }
             TaskbarWinEventHook = IntPtr.Zero;
-        }
-        if (ForegroundWinEventHook != IntPtr.Zero)
-        {
-            try { UnhookWinEvent(ForegroundWinEventHook); } catch { }
-            ForegroundWinEventHook = IntPtr.Zero;
         }
         TaskbarTickerForm = null;
         TaskbarWinEventCallback = null;
@@ -445,8 +467,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.3.9'
-$script:AppVersion='1.3.9'
+Trace 'START 1.4.0'
+$script:AppVersion='1.4.0'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -5534,7 +5556,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.3.9 진단
+노노 위젯 v1.4.0 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
