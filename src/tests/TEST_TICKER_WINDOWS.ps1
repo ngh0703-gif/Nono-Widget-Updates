@@ -103,6 +103,10 @@ if($sourceText -notmatch 'ScreenToClient'){throw 'Taskbar client coordinate conv
 if($sourceText -notmatch 'taskbar-popup-host-rebound'){throw 'Explorer taskbar host rebind recovery missing'}
 if($sourceText -match '\[NonoNative\]::ForceTopMostAboveTaskbar\(\$f\)'){throw 'Docked mode must not fight Explorer with TopMost Z-order pulses'}
 if($sourceText -notmatch 'popup_parented layered attach ok'){throw 'Popup-parented attach logging missing'}
+if($sourceText -notmatch 'function Test-NonoTickerRectOnTaskbar'){throw 'Taskbar geometry dock-state recovery helper missing'}
+if($sourceText -notmatch 'dock-state migrated from saved rect'){throw 'Saved-rect dock-state migration missing'}
+if($sourceText -notmatch 'dock-state recovered from current rect'){throw 'Current-rect dock-state recovery missing'}
+if($sourceText -notmatch 'GetParent\(hwnd\) != tray'){throw 'SetParent verification missing'}
 if($sourceText -match 'StartTaskbarZOrderWatch|StopTaskbarZOrderWatch|SetWinEventHook|UnhookWinEvent'){throw 'Explorer taskbar event hook still present'}
 if($sourceText -match '\$f\.TopMost=\[bool\]\$script:S\.TrayTickerTopMost\s+\}else\{'){throw 'Collapsed ticker TopMost branch remains'}
 if($sourceText -match 'catch \{\}[ \t]+try'){throw 'Collapsed try/catch lines remain'}
@@ -119,7 +123,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.8'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.9'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -129,7 +133,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.8'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.9'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
