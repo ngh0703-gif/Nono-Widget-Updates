@@ -1,0 +1,7 @@
+{
+  "versionCode": 103,
+  "versionName": "1.0.3",
+  "apkUrl": "https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/android/Nono_StatusBoard_v1.0.3.apk",
+  "sha256": "5defa1ae9539b5db238c08f4cfccd4bf1f1994c4768aa65ad6140033988f3530",
+  "notes": "글씨 크기 설정 상한을 18sp에서 30sp로 확대했습니다."
+}
