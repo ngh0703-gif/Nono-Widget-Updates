@@ -7120,8 +7120,6 @@ function Invoke-TickerMiniTaskbarChildFallback([string]$Reason='verify-failed') 
         [void](Detach-TickerMiniTaskbarChild $true ('fallback-'+$Reason))
         if($null -eq $script:TickerMiniForm -or $script:TickerMiniForm.IsDisposed){return}
         $f=$script:TickerMiniForm
-        $wasTaskbarChild=$script:TickerMiniTaskbarChild
-        if($wasTaskbarChild){[void](Detach-TickerMiniTaskbarChild $true 'reset-size')}
         $rr=[NonoNative]::GetFormScreenRect($f)
         $task=[NonoNative]::GetTaskbarRect()
         $snap=Get-NonoDockedBounds $task $rr
@@ -7206,6 +7204,7 @@ function Attach-TickerMiniTaskbarChild([string]$Reason='overlay') {
         if(-not $ok){Invoke-TickerMiniTaskbarChildFallback 'attach-failed';return $false}
 
         $script:TickerMiniTaskbarChild=$true
+        try{if($null -ne $script:TickerMiniZRepairTimer){$script:TickerMiniZRepairTimer.Stop()}}catch{}
         $script:TickerMiniLastTaskbarChild=('attach:'+ $Reason +':'+(Get-Date).ToString('o'))
         Save-TickerMiniGeometry
         Start-TickerMiniTaskbarChildVerify
@@ -7368,6 +7367,7 @@ function Reset-TickerMiniDefaultSize {
     try{
         if($null -eq $script:TickerMiniForm -or $script:TickerMiniForm.IsDisposed){return}
         $f=$script:TickerMiniForm
+        if($script:TickerMiniTaskbarChild){[void](Detach-TickerMiniTaskbarChild $true 'reset-size')}
         $rr=[NonoNative]::GetFormScreenRect($f)
         $x=if($rr.Width -gt 0){$rr.Left}else{[int]$script:S.TrayTickerX}
         $y=if($rr.Height -gt 0){$rr.Top}else{[int]$script:S.TrayTickerY}
@@ -8703,6 +8703,7 @@ $script:TickerMiniZRepairTimer.Add_Tick({
     try{
         if([string]$script:S.TrayTickerMode -eq 'Overlay' -and
            $script:TickerMiniState -eq 'Overlay' -and
+           -not $script:TickerMiniTaskbarChild -and
            (Test-TickerMiniShown) -and
            -not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
             [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
