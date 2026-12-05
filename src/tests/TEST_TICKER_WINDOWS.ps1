@@ -82,8 +82,8 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.21 keeps Floating/AutoDock top-level behavior but hosts explicit
-# Overlay mode as a minimal Shell_TrayWnd child to avoid Explorer z-order fights.
+# v1.4.14 keeps the v1.4.13 independent top-level window and adds only a
+# geometry-based visual taskbar overlay mode.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
 if($sourceText -notmatch "@\('Hidden','Floating','Docked','Overlay','Moving','Resizing','Error'\)"){throw 'Mini ticker states incomplete'}
@@ -102,10 +102,7 @@ if($sourceText -notmatch 'DescribeFormState'){throw 'Native ticker state diagnos
 if($sourceText -notmatch 'TickerMiniLastShowReason' -or $sourceText -notmatch 'TickerMiniLastHideReason'){throw 'Show/hide diagnostics missing'}
 if($sourceText -notmatch 'TickerMiniLastMove' -or $sourceText -notmatch 'TickerMiniLastResize'){throw 'Move/resize diagnostics missing'}
 if($sourceText -notmatch 'TickerMiniLastDock' -or $sourceText -notmatch 'TickerMiniLastUndock'){throw 'Dock diagnostics missing'}
-if($sourceText -notmatch 'AttachTaskbarChildMinimal' -or $sourceText -notmatch 'DetachTaskbarChildMinimal' -or $sourceText -notmatch 'RaiseTaskbarChildMinimal'){throw 'Minimal taskbar child host missing'}
-if($sourceText -notmatch 'SetParent\(' -or $sourceText -notmatch 'WS_CHILD'){throw 'True taskbar child integration missing'}
-if($sourceText -notmatch 'exStyle &= ~WS_EX_LAYERED'){throw 'Taskbar child must explicitly clear layered style'}
-if($sourceText -match 'SetLayeredWindowAttributes|SetWindowRgn|RedrawWindow|AttachChildToTaskbar|DetachChildFromTaskbar'){throw 'Legacy layered/region taskbar host returned'}
+if($sourceText -match 'AttachChildToTaskbar|DetachChildFromTaskbar|RaiseTaskbarChild|SetParent\(|WS_CHILD|SetWindowRgn|SetLayeredWindowAttributes'){throw 'Legacy taskbar hosting remains'}
 if($sourceText -match 'Start-TickerMiniHealthGuard|Stop-TickerMiniHealthGuard|TickerMiniOverflowWasOpen|IsTaskbarOverflowOpen|\$timer\.Interval=750'){throw 'Legacy polling health guard remains'}
 if($sourceText -match 'StartTaskbarZOrderWatch|StopTaskbarZOrderWatch'){throw 'Legacy Explorer taskbar hook remains'}
 if($sourceText -match 'StartOverlayShellWatch|StopOverlayShellWatch|SetWinEventHook|UnhookWinEvent|Invoke-TickerMiniOverlayReassert'){throw 'v1.4.16-18 overlay shell hook logic remains'}
@@ -129,7 +126,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.21'"){throw 'v1.4.15 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.22'"){throw 'v1.4.15 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -144,11 +141,10 @@ if(-not $updateFn.Success){throw 'Update function block missing'}
 if($updateFn.Value -match '\[Environment\]::Exit\(0\)'){throw 'Updater handoff must not hard-exit PowerShell'}
 if($updateFn.Value -notmatch 'Application\]::ExitThread'){throw 'Graceful WinForms update shutdown missing'}
 if($updateFn.Value -notmatch 'Shutdown-InternalWebView'){throw 'WebView2 must be shut down before updater handoff'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.21'''){throw 'v1.4.15 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.22'''){throw 'v1.4.15 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
-if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore Hidden lifecycle missing'}
-if($hideMiniFn.Value -notmatch 'Detach-TickerMiniTaskbarChild \$false'){throw 'Hide lifecycle must detach taskbar child without flashing'}
-if($hideMiniFn.Value -match 'DetachChildFromTaskbar'){throw 'Legacy child detach path returned'}
+if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
+if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
