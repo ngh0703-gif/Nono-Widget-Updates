@@ -256,6 +256,15 @@ public static class NonoNative
         return true;
     }
 
+    public static void RaiseTaskbarChild(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
+        SetWindowPos(
+            form.Handle, HWND_TOP,
+            0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+
     public static void DetachFromTaskbar(Form form, int screenX, int screenY, int width, int height)
     {
         if (form == null || form.IsDisposed) return;
@@ -352,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.2.8'
-$script:AppVersion='1.2.8'
+Trace 'START 1.2.9'
+$script:AppVersion='1.2.9'
 
 function Default-Settings {
     [pscustomobject]@{
@@ -539,8 +548,7 @@ $script:TickerMiniBrowser = $null
 $script:TickerMiniDrag = $null
 $script:TickerMiniActive = $false
 $script:TickerMiniMoving = $false
-$script:TickerMiniZRepairTimer = $null
-$script:TickerMiniLastZRepairAt = [datetime]::MinValue
+$script:TickerMiniDockGuardTimer = $null
 $script:TickerMiniResize = $null
 $script:LastAcceptedAt = [datetime]::MinValue
 $script:LastBriefingSavedAt = [datetime]::MinValue
@@ -5799,7 +5807,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.2.8 진단
+노노 위젯 v1.2.9 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -7225,9 +7233,7 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
         $dock=[bool]$script:S.TrayTickerDocked
 
         if($FromMove){
-            # A drag result is decided by where the mouse was RELEASED, not by
-            # whether some part of the ticker still overlaps the taskbar. This
-            # gives a clean upward undock gesture instead of snapping back down.
+            # Dock only when the drag is RELEASED inside the taskbar.
             $dock=$false
             if($task.Width -gt 0 -and $task.Height -gt 0){
                 $cur=[System.Windows.Forms.Cursor]::Position
@@ -7242,10 +7248,7 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
                 if($horizontal){
                     $w=[Math]::Max(120,[Math]::Min($rr.Width,$task.Width))
                     $h=[Math]::Max(24,[Math]::Min($rr.Height,$task.Height))
-                    # Keep exactly the user's horizontal drop/resize position.
                     $x=[Math]::Max($task.Left,[Math]::Min($task.Right-$w,$rr.Left))
-                    # Resizing a docked ticker should settle back into the
-                    # visual center of the taskbar rather than hanging below it.
                     $y=$task.Top+[int][Math]::Floor(($task.Height-$h)/2.0)
                 }else{
                     $w=[Math]::Max(120,[Math]::Min($rr.Width,$task.Width))
@@ -7253,11 +7256,23 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
                     $x=$task.Left+[int][Math]::Floor(($task.Width-$w)/2.0)
                     $y=[Math]::Max($task.Top,[Math]::Min($task.Bottom-$h,$rr.Top))
                 }
-                $f.SetBounds($x,$y,$w,$h)
-                $script:S.TrayTickerDocked=$true
-                $f.TopMost=$true
-                [NonoNative]::KeepTopMostNoActivate($f)
+
+                # True docking: become a Shell_TrayWnd child instead of fighting
+                # the top-level taskbar with WS_EX_TOPMOST.
+                $f.TopMost=$false
+                if([NonoNative]::AttachToTaskbar($f,$x,$y,$w,$h)){
+                    $script:S.TrayTickerDocked=$true
+                    [NonoNative]::RaiseTaskbarChild($f)
+                }else{
+                    $script:S.TrayTickerDocked=$false
+                    $f.TopMost=[bool]$script:S.TrayTickerTopMost
+                    $f.SetBounds($x,$y,$w,$h)
+                    if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
+                }
             }else{
+                if([NonoNative]::IsTaskbarChild($f)){
+                    [NonoNative]::DetachFromTaskbar($f,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
+                }
                 $script:S.TrayTickerDocked=$false
                 $f.TopMost=[bool]$script:S.TrayTickerTopMost
                 if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
@@ -7274,7 +7289,7 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
             $script:S.TrayTickerHeight=$rr2.Height
         }
         if($Persist){Save-Settings}
-    }catch{Log ('ticker auto dock failed: '+$_.Exception.Message)}
+    }catch{Log ('ticker autodock failed: '+$_.Exception.ToString())}
 }
 
 function Reset-TickerMiniDefaultSize {
@@ -7370,6 +7385,15 @@ function Ensure-TickerMiniWindow {
         param($sender,$e)
         if($e.Button -eq [System.Windows.Forms.MouseButtons]::Left){
             try{
+                if([NonoNative]::IsTaskbarChild($script:TickerMiniForm)){
+                    $rr=[NonoNative]::GetFormScreenRect($script:TickerMiniForm)
+                    $script:TickerMiniMoving=$true
+                    try{
+                        [NonoNative]::DetachFromTaskbar($script:TickerMiniForm,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
+                        $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
+                        $script:S.TrayTickerDocked=$false
+                    }finally{$script:TickerMiniMoving=$false}
+                }
                 [NonoNative]::BeginMove($script:TickerMiniForm)
                 # Dock exactly where the user released it if that release point
                 # is on the taskbar; otherwise it remains a normal floater.
@@ -7466,8 +7490,6 @@ function Position-TickerMiniWindow {
 
     $script:TickerMiniMoving=$true
     try{
-        $f.SetBounds($x,$y,$w,$h)
-
         if([bool]$script:S.TrayTickerDocked){
             $task=[NonoNative]::GetTaskbarRect()
             if($task.Width -gt 0 -and $task.Height -gt 0){
@@ -7480,15 +7502,27 @@ function Position-TickerMiniWindow {
                     $dx=$task.Left+[int][Math]::Floor(($task.Width-$dw)/2.0)
                     $dy=[Math]::Max($task.Top,[Math]::Min($task.Bottom-$dh,$y))
                 }
-                $f.SetBounds($dx,$dy,$dw,$dh)
-                $script:S.TrayTickerX=$dx;$script:S.TrayTickerY=$dy
-                $script:S.TrayTickerWidth=$dw;$script:S.TrayTickerHeight=$dh
+                $f.TopMost=$false
+                if([NonoNative]::AttachToTaskbar($f,$dx,$dy,$dw,$dh)){
+                    $script:S.TrayTickerX=$dx;$script:S.TrayTickerY=$dy
+                    $script:S.TrayTickerWidth=$dw;$script:S.TrayTickerHeight=$dh
+                    [NonoNative]::RaiseTaskbarChild($f)
+                }else{
+                    $script:S.TrayTickerDocked=$false
+                }
             }else{
                 $script:S.TrayTickerDocked=$false
             }
         }
 
-        $f.TopMost=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
+        if(-not [bool]$script:S.TrayTickerDocked){
+            if([NonoNative]::IsTaskbarChild($f)){
+                [NonoNative]::DetachFromTaskbar($f,$x,$y,$w,$h)
+            }else{
+                $f.SetBounds($x,$y,$w,$h)
+            }
+            $f.TopMost=[bool]$script:S.TrayTickerTopMost
+        }
     }finally{$script:TickerMiniMoving=$false}
 }
 
@@ -7497,7 +7531,7 @@ function Show-TickerMiniWindow {
 
     Ensure-TickerMiniWindow
     Position-TickerMiniWindow
-    $script:TickerMiniForm.TopMost=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
+    $script:TickerMiniForm.TopMost=((-not [NonoNative]::IsTaskbarChild($script:TickerMiniForm)) -and [bool]$script:S.TrayTickerTopMost)
     $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
     $script:TickerMiniActive=$true
 
@@ -7598,7 +7632,7 @@ function Show-Settings {
     $dlg.StartPosition=[System.Windows.Forms.FormStartPosition]::CenterParent
     $dlg.ClientSize=New-Object System.Drawing.Size(900,820)
     $dlg.MinimumSize=New-Object System.Drawing.Size(760,620)
-    $dlg.AutoScroll=$true
+    $dlg.AutoScroll=$false
     $dlg.MaximizeBox=$false
     $dlg.MinimizeBox=$false
     $dlg.ShowInTaskbar=$false
@@ -7644,19 +7678,35 @@ function Show-Settings {
     $oldTrayTickerTaskbarAlign=[string]$script:S.TrayTickerTaskbarAlign
     $oldTrayTickerRightMargin=[int]$script:S.TrayTickerRightMargin
 
+    $settingsRoot=New-Object System.Windows.Forms.TableLayoutPanel
+    $settingsRoot.Dock=[System.Windows.Forms.DockStyle]::Fill
+    $settingsRoot.Margin=0
+    $settingsRoot.Padding=0
+    $settingsRoot.ColumnCount=1
+    $settingsRoot.RowCount=2
+    [void]$settingsRoot.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
+    [void]$settingsRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
+    [void]$settingsRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,58)))
+    $dlg.Controls.Add($settingsRoot)
+
+    $settingsScroll=New-Object System.Windows.Forms.Panel
+    $settingsScroll.Dock=[System.Windows.Forms.DockStyle]::Fill
+    $settingsScroll.AutoScroll=$true
+    $settingsRoot.Controls.Add($settingsScroll,0,0)
+
     $table=New-Object System.Windows.Forms.TableLayoutPanel
     $table.Dock=[System.Windows.Forms.DockStyle]::Top
     $table.AutoSize=$true
     $table.AutoSizeMode=[System.Windows.Forms.AutoSizeMode]::GrowAndShrink
     $table.Padding=New-Object System.Windows.Forms.Padding(18)
     $table.ColumnCount=2
-    $table.RowCount=17
+    $table.RowCount=16
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,165)))
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
-    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,78,92,102,170,118,58)){
+    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,78,92,102,170,118)){
         [void]$table.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,$rh)))
     }
-    $dlg.Controls.Add($table)
+    $settingsScroll.Controls.Add($table)
 
     function Add-Label([string]$text,[int]$row){
         $l=New-Object System.Windows.Forms.Label
@@ -8250,6 +8300,8 @@ function Show-Settings {
 
     $Buttons=New-Object System.Windows.Forms.TableLayoutPanel
     $Buttons.Dock=[System.Windows.Forms.DockStyle]::Fill
+    $Buttons.Margin=0
+    $Buttons.Padding=New-Object System.Windows.Forms.Padding(10,8,18,8)
     $Buttons.ColumnCount=3
     [void]$Buttons.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
     [void]$Buttons.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,95)))
@@ -8268,7 +8320,7 @@ function Show-Settings {
     $Apply=New-Object System.Windows.Forms.Button
     $Apply.Text='적용'; $Apply.Width=88; $Apply.Height=34; $Apply.Anchor=[System.Windows.Forms.AnchorStyles]::None
     $Buttons.Controls.Add($LeftActions,0,0); $Buttons.Controls.Add($Cancel,1,0); $Buttons.Controls.Add($Apply,2,0)
-    $table.SetColumnSpan($Buttons,2); $table.Controls.Add($Buttons,0,16)
+    $settingsRoot.Controls.Add($Buttons,0,1)
 
     $RecoveryCount.Enabled=[bool]$RecoveryCheck.Checked
     $RecoveryCheck.Add_CheckedChanged({$RecoveryCount.Enabled=[bool]$RecoveryCheck.Checked})
@@ -8543,20 +8595,6 @@ try { Stop-NonoServer } catch {}
 Initialize-WebView2Bridge $false
 Update-Connection
 
-$script:TickerMiniZRepairTimer=New-Object System.Windows.Forms.Timer
-$script:TickerMiniZRepairTimer.Interval=250
-$script:TickerMiniZRepairTimer.Add_Tick({
-    $script:TickerMiniZRepairTimer.Stop()
-    try{
-        if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and $script:TickerMiniForm.Visible){
-            if(-not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
-                [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
-                $script:TickerMiniLastZRepairAt=Get-Date
-            }
-        }
-    }catch{}
-})
-
 $Timer=New-Object System.Windows.Forms.Timer
 $script:MainTimer=$Timer
 $Timer.Interval=1000
@@ -8564,21 +8602,14 @@ $Timer.Add_Tick({
     Apply-CleanLoginProfileIfReady
     Check-LoginHelperFailure
 
-    # Taskbar clicks can briefly reorder Explorer windows. Do not reassert
-    # immediately: schedule one delayed visibility check. If the ticker is
-    # still really behind the taskbar 250 ms later, restore TopMost once.
+    # True taskbar docking uses Shell_TrayWnd parenting, so there is no
+    # top-level TopMost race. If Explorer restarts and the parent is lost,
+    # reattach in place without rebuilding the ticker HTML.
     try{
         if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and $script:TickerMiniForm.Visible){
-            if(-not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
-                $since=((Get-Date)-$script:TickerMiniLastZRepairAt).TotalMilliseconds
-                if($since -ge 750 -and -not $script:TickerMiniZRepairTimer.Enabled){
-                    $script:TickerMiniZRepairTimer.Start()
-                }
-            }else{
-                if($script:TickerMiniZRepairTimer.Enabled){$script:TickerMiniZRepairTimer.Stop()}
+            if(-not [NonoNative]::IsTaskbarChild($script:TickerMiniForm)){
+                Update-TickerAutoDockState $false $false
             }
-        }else{
-            if($null -ne $script:TickerMiniZRepairTimer -and $script:TickerMiniZRepairTimer.Enabled){$script:TickerMiniZRepairTimer.Stop()}
         }
     }catch{}
 
@@ -8628,6 +8659,19 @@ $Timer.Add_Tick({
     }
 })
 $Timer.Start()
+
+$script:TickerMiniDockGuardTimer=New-Object System.Windows.Forms.Timer
+$script:TickerMiniDockGuardTimer.Interval=100
+$script:TickerMiniDockGuardTimer.Add_Tick({
+    try{
+        if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and $script:TickerMiniForm.Visible -and [NonoNative]::IsTaskbarChild($script:TickerMiniForm)){
+            if(-not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
+                [NonoNative]::RaiseTaskbarChild($script:TickerMiniForm)
+            }
+        }
+    }catch{}
+})
+$script:TickerMiniDockGuardTimer.Start()
 $UpdateTimer=New-Object System.Windows.Forms.Timer
 $UpdateTimer.Interval=3600000
 $UpdateTimer.Add_Tick({
