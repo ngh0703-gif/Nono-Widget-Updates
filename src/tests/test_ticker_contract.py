@@ -392,11 +392,14 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn(f"AppVersion=''{version}''", normalized)
 
     def test_updater_uses_github_latest_release_as_authority(self):
-        self.assertIn("function Get-NonoLatestReleaseInfo", SOURCE)
+        self.assertEqual(SOURCE.count("function Invoke-NonoUpdateCheck"), 1)
+        self.assertEqual(SOURCE.count("function Get-NonoLatestReleaseInfo"), 1)
+        self.assertEqual(SOURCE.count("function Get-NonoFallbackManifestInfo"), 1)
+        self.assertEqual(SOURCE.count("function Resolve-NonoLatestUpdateInfo"), 1)
+        self.assertEqual(SOURCE.count("function Apply-Theme"), 1)
         self.assertIn("api.github.com/repos/ngh0703-gif/Nono-Widget-Updates/releases/latest", SOURCE)
         self.assertIn("browser_download_url", SOURCE)
         self.assertIn("github-release-api", SOURCE)
-        self.assertIn("function Resolve-NonoLatestUpdateInfo", SOURCE)
 
     def test_updater_rechecks_latest_after_user_confirms(self):
         block = re.search(r"function Invoke-NonoUpdateCheck.*?function Apply-Theme", SOURCE, re.S)

@@ -59,7 +59,8 @@ v1.2.7 모아보기 UI 수정
 
 
 v1.2.7 업데이트 경로 안정화
-- latest.json을 주 기준으로 쓰지 않고 GitHub releases/latest API를 최신 버전의 authoritative source로 사용
-- 실제 Release asset의 browser_download_url과 sha256 digest를 직접 사용
-- latest.json은 GitHub API 실패 시에만 fallback으로 사용
-- 사용자가 설치 '예'를 누른 직후 최신 Release를 다시 조회하여 확인창이 오래 떠 있어도 더 최신 버전이 있으면 최신본을 설치
+- GitHub releases/latest API를 최신 버전의 기준으로 직접 사용
+- latest.json은 GitHub API 실패 시에만 보조 경로로 사용
+- 설치 확인 후 다운로드 직전에 최신 Release를 다시 확인
+- 업데이트 관련 함수 블록을 정상 v1.2.6 기준으로 재구성
+- 계약 테스트에서 업데이트 함수 중복/덮어쓰기 여부를 검사
