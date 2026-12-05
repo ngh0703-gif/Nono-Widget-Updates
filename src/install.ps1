@@ -66,16 +66,16 @@ try {
     & (Join-Path $Root 'tests\TEST_TICKER_WINDOWS.ps1') | Out-Null
     Log 'ticker runtime self-test OK'
 
-    # Stop old widget/server and the separate v0.3.0 WebView2 test app.
+    # Stop only stale widget/helper hosts.  Never kill NonoUpdater.ps1 or the
+    # launch VBS here: the updater is the parent of this installer and force-
+    # terminating that PowerShell can trigger Windows crash-report UI.
     $selfPid=$PID
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
       Where-Object {
         $_.ProcessId -ne $selfPid -and $_.CommandLine -and (
           $_.CommandLine -match '(?i)(RunWidget|NonoWidget)\.ps1' -or
           $_.CommandLine -match '(?i)NonoWebView2Test\.ps1' -or
-          $_.CommandLine -match '(?i)NonoWebView2Login\.ps1' -or
-          $_.CommandLine -match '(?i)NonoUpdater\.ps1' -or
-          $_.CommandLine -match '(?i)NonoWidget\\launch_widget\.vbs'
+          $_.CommandLine -match '(?i)NonoWebView2Login\.ps1'
         )
       } | ForEach-Object {
         try { Log ("stopping PID="+$_.ProcessId); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
