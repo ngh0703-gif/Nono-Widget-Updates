@@ -347,8 +347,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.3.7'
-$script:AppVersion='1.3.7'
+Trace 'START 1.3.8'
+$script:AppVersion='1.3.8'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -407,6 +407,10 @@ function Default-Settings {
         HistoryBoardX = -1
         HistoryBoardY = -1
         HistoryBoardSplitPercent = 37
+        HistoryBoardSplitDistance = -1
+        HistoryBoardMaximized = $false
+        HistoryBoardColumnWeights = '18,18,100,12,12'
+        HistoryBoardColumnOrder = 'date,time,title,ticker,main'
         TrayTickerRightMargin = 170
         UpdateManifestUrl = 'https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json'
         AutoUpdateCheck = $false
@@ -419,7 +423,7 @@ function Load-Settings {
     if (Test-Path $SettingsPath) {
         try {
             $r = Get-Content $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryCount','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
+            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryCount','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','HistoryBoardSplitDistance','HistoryBoardMaximized','HistoryBoardColumnWeights','HistoryBoardColumnOrder','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
                 if ($null -ne $r.$n) { $o.$n = $r.$n }
             }
         } catch { Log ("settings load failed: " + $_.Exception.Message) }
@@ -494,6 +498,7 @@ $script:TickerLastRefresh = [datetime]::MinValue
 $script:TickerCurrentHistoryPath = ''
 $script:TickerCurrentItem = $null
 $script:TickerPendingNextIndex = 0
+$script:TickerPlaybackStateJson = ''
 $script:TickerMiniStartupTimer = $null
 $script:MainTickerRenderTimer = $null
 $script:TickerMiniStage = $null
@@ -3622,6 +3627,51 @@ function Get-TickerSpeedValues {
 }
 
 
+function Get-TickerStreamKey {
+    try{
+        $parts=New-Object System.Collections.Generic.List[string]
+        foreach($it in @($script:TickerItems)){
+            if($null -eq $it){continue}
+            $parts.Add(([string]$it.Text)+'|'+([string]$it.HistoryPath))
+        }
+        return (Get-NonoHash (($parts.ToArray()) -join [Environment]::NewLine))
+    }catch{return ''}
+}
+
+function Get-TickerResumeJson {
+    try{
+        $raw=[string]$script:TickerPlaybackStateJson
+        if([string]::IsNullOrWhiteSpace($raw)){return 'null'}
+        $o=$raw | ConvertFrom-Json
+        if($null -eq $o -or [string]$o.key -ne [string](Get-TickerStreamKey)){return 'null'}
+        return $raw.Replace('</','<\/')
+    }catch{return 'null'}
+}
+
+function Capture-TickerPlaybackState([System.Windows.Forms.WebBrowser]$Browser) {
+    try{
+        if($null -eq $Browser -or $Browser.IsDisposed -or $null -eq $Browser.Document){return $false}
+        $raw=[string]$Browser.Document.InvokeScript('nonoGetState')
+        if([string]::IsNullOrWhiteSpace($raw)){return $false}
+        $o=$raw | ConvertFrom-Json
+        if($null -eq $o -or [string]$o.key -ne [string](Get-TickerStreamKey)){return $false}
+        $script:TickerPlaybackStateJson=$raw
+        try{
+            $idx=[int]$o.currentIndex
+            if($idx -ge 0 -and $idx -lt @($script:TickerItems).Count){[void](Set-CurrentTickerIndex $idx)}
+        }catch{}
+        try{[void]$Browser.Document.InvokeScript('nonoFreeze')}catch{}
+        return $true
+    }catch{
+        Log ('ticker playback capture skipped: '+$_.Exception.Message)
+        return $false
+    }
+}
+
+function Clear-TickerPlaybackState {
+    $script:TickerPlaybackStateJson=''
+}
+
 function Get-TickerHtml($Current,$Next,[bool]$WindowChrome=$false) {
     $t=Current-Theme
     $accent=Get-AccentHex
@@ -3655,6 +3705,8 @@ function Get-TickerHtml($Current,$Next,[bool]$WindowChrome=$false) {
     }catch{$itemsJson='[]'}
     $startIndex=0
     try{$startIndex=[Math]::Max(0,[Math]::Min([Math]::Max(0,$payload.Count-1),[int]$script:TickerIndex))}catch{}
+    $streamKey=Get-TickerStreamKey
+    $resumeJson=Get-TickerResumeJson
 
     return @"
 <!doctype html><html><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -3675,8 +3727,13 @@ $windowAnchorCss
 (function(){
   var items=$itemsJson;
   if(!Array.isArray(items)) items=items?[items]:[];
+  var streamKey='$streamKey', mode='$mode', resume=$resumeJson;
   var startIndex=$startIndex, order='$order', repeatCount=$repeat, pxPerSec=$($spd.PxPerSec), slideMs=$($spd.SlideMs), fadeMs=$($spd.FadeMs), holdMs=$holdMs;
   var pauseOnHover=$pauseOnHover, paused=false;
+  function finiteNum(v){var n=Number(v);return v!==null&&v!==''&&!isNaN(n)&&isFinite(n);}
+  function validResume(){return !!(resume&&resume.key===streamKey&&resume.mode===mode);}
+  if(validResume()&&finiteNum(resume.currentIndex))startIndex=Math.max(0,Math.min(items.length-1,Number(resume.currentIndex)|0));
+  window.nonoFreeze=function(){paused=true;return true;};
   var stage=document.getElementById('stage'), a=document.getElementById('a'), b=document.getElementById('b'), empty=document.getElementById('empty');
   var moveZone=document.getElementById('moveZone'),sizeZone=document.getElementById('sizeZone');
   if($windowChromeJs){
@@ -3693,7 +3750,7 @@ $windowAnchorCss
   // Both the main and mini WebBrowser instances run this exact engine.  The
   // deterministic PRNG keeps Random mode on the same sequence when both are
   // rendered from the same shared index.
-  var rngState=(0x6D2B79F5 ^ items.length ^ startIndex)>>>0;
+  var rngState=(validResume()&&finiteNum(resume.rngState))?(Number(resume.rngState)>>>0):((0x6D2B79F5 ^ items.length ^ startIndex)>>>0);
   function random01(){rngState^=(rngState<<13);rngState^=(rngState>>>17);rngState^=(rngState<<5);rngState>>>=0;return rngState/4294967296;}
   function syncIndex(idx){try{document.title='NONO_TICKER:'+idx+':'+Date.now();}catch(e){}}
 
@@ -3706,7 +3763,8 @@ $windowAnchorCss
     }
     return (idx+1)%items.length;
   }
-  var genIndex=startIndex, genRepeat=1;
+  var genIndex=(validResume()&&finiteNum(resume.genIndex))?Math.max(0,Math.min(items.length-1,Number(resume.genIndex)|0)):startIndex;
+  var genRepeat=(validResume()&&finiteNum(resume.genRepeat))?Math.max(1,Number(resume.genRepeat)|0):1;
   syncIndex(startIndex);
   function generateNext(){
     if(genRepeat<repeatCount){genRepeat++;return genIndex;}
@@ -3731,10 +3789,12 @@ $windowAnchorCss
   function animateValue(duration,draw,done){var elapsed=0,last=null;function f(ts){if(last===null)last=ts;var dt=ts-last;last=ts;if(!paused)elapsed+=dt;var p=Math.min(1,elapsed/duration);draw(p);if(p<1)requestAnimationFrame(f);else if(done)done();}requestAnimationFrame(f);}
   function waitUnpaused(ms,done){var elapsed=0,last=Date.now();function tick(){var now=Date.now();if(!paused)elapsed+=(now-last);last=now;if(elapsed>=ms){done();return;}setTimeout(tick,50);}setTimeout(tick,50);}
 
-  if('$mode'==='scroll'){
-    var aIdx=startIndex,bIdx=generateNext();
+  if(mode==='scroll'){
+    var useResume=validResume()&&finiteNum(resume.ax)&&finiteNum(resume.aIdx);
+    var aIdx=useResume?Math.max(0,Math.min(items.length-1,Number(resume.aIdx)|0)):startIndex;
+    var bIdx=(useResume&&finiteNum(resume.bIdx))?Math.max(0,Math.min(items.length-1,Number(resume.bIdx)|0)):generateNext();
     setNode(a,aIdx);setNode(b,bIdx);a.style.display='flex';b.style.display='flex';
-    var gap=18, ax=8, bx=0, last=null, layoutToken=0;
+    var gap=18, ax=useResume?Number(resume.ax):8, bx=(useResume&&finiteNum(resume.bx))?Number(resume.bx):0, last=null, layoutToken=0;
     a.style.left='0px';b.style.left='0px';
     function place(node,x){node.style.transform='translate3d('+x+'px,0,0)';}
     // v1.0: measure only the item's rendered width, never its screen X/Y.
@@ -3765,7 +3825,11 @@ $windowAnchorCss
       setTimeout(function(){if(token===layoutToken)alignFollower();},120);
       setTimeout(function(){if(token===layoutToken)alignFollower();},500);
     }
-    place(a,ax);alignFollower();settleFollower();
+    place(a,ax);
+    if(useResume){place(b,bx);}else{alignFollower();settleFollower();}
+    window.nonoGetState=function(){
+      return JSON.stringify({v:1,key:streamKey,mode:mode,currentIndex:aIdx,aIdx:aIdx,bIdx:bIdx,ax:ax,bx:bx,genIndex:genIndex,genRepeat:genRepeat,rngState:rngState});
+    };
     try{window.onresize=function(){alignFollower();};}catch(e){}
     function frame(ts){
       if(last===null)last=ts;
@@ -3786,6 +3850,9 @@ $windowAnchorCss
   }
 
   var current=startIndex;
+  window.nonoGetState=function(){
+    return JSON.stringify({v:1,key:streamKey,mode:mode,currentIndex:current,genIndex:genIndex,genRepeat:genRepeat,rngState:rngState});
+  };
   setNode(a,current);a.style.display='flex';a.style.left='8px';a.style.width='calc(100% - 16px)';a.style.overflow='hidden';a.style.textOverflow='ellipsis';
   b.style.left='8px';b.style.width='calc(100% - 16px)';b.style.overflow='hidden';b.style.textOverflow='ellipsis';
   function nextCycle(){
@@ -3960,6 +4027,7 @@ function Restart-BriefingTickerTimer {
     try {
         if($null-ne$script:TickerTimer){$script:TickerTimer.Stop();$script:TickerTimer.Dispose();$script:TickerTimer=$null}
         $script:TickerDirty=$true;$script:TickerIndex=0
+        Clear-TickerPlaybackState
         Update-BriefingTickerLayout
         Refresh-BriefingTickerData $true
         Render-BriefingTicker
@@ -4119,6 +4187,11 @@ function Show-HistoryBoard([string]$SelectPath='') {
     )
     $dlg.MinimumSize=New-Object System.Drawing.Size(840,540)
     try{
+        if([bool]$script:S.HistoryBoardMaximized){
+            $dlg.WindowState=[System.Windows.Forms.FormWindowState]::Maximized
+        }
+    }catch{}
+    try{
         $hx=[int]$script:S.HistoryBoardX
         $hy=[int]$script:S.HistoryBoardY
         if($hx -ge 0 -and $hy -ge 0){
@@ -4254,6 +4327,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
     $grid.RowHeadersVisible=$false
     $grid.SelectionMode=[System.Windows.Forms.DataGridViewSelectionMode]::FullRowSelect
     $grid.MultiSelect=$false
+    $grid.AllowUserToOrderColumns=$true
     $grid.AutoSizeColumnsMode=[System.Windows.Forms.DataGridViewAutoSizeColumnsMode]::Fill
     $grid.BorderStyle=[System.Windows.Forms.BorderStyle]::None
     $grid.BackgroundColor=C $t.Back
@@ -4280,6 +4354,33 @@ function Show-HistoryBoard([string]$SelectPath='') {
     $grid.Columns['main'].FillWeight=12
     $grid.Columns['ticker'].DefaultCellStyle.Alignment=[System.Windows.Forms.DataGridViewContentAlignment]::MiddleCenter
     $grid.Columns['main'].DefaultCellStyle.Alignment=[System.Windows.Forms.DataGridViewContentAlignment]::MiddleCenter
+
+    # Restore user-sized columns and drag order.
+    try{
+        $weightParts=@(([string]$script:S.HistoryBoardColumnWeights) -split ',')
+        $colNames=@('date','time','title','ticker','main')
+        if($weightParts.Count -eq $colNames.Count){
+            for($i=0;$i -lt $colNames.Count;$i++){
+                $w=0.0
+                if([double]::TryParse([string]$weightParts[$i],[System.Globalization.NumberStyles]::Float,[System.Globalization.CultureInfo]::InvariantCulture,[ref]$w) -and $w -gt 0){
+                    $grid.Columns[$colNames[$i]].FillWeight=[single]$w
+                }
+            }
+        }
+    }catch{}
+    try{
+        $order=@(([string]$script:S.HistoryBoardColumnOrder) -split ',')
+        $seen=New-Object 'System.Collections.Generic.HashSet[string]'
+        $display=0
+        foreach($name in $order){
+            $n=[string]$name
+            if($grid.Columns.Contains($n) -and $seen.Add($n)){
+                $grid.Columns[$n].DisplayIndex=$display
+                $display++
+            }
+        }
+    }catch{}
+
     $split.Panel1.Controls.Add($grid)
 
     $preview=New-Object System.Windows.Forms.WebBrowser
@@ -4507,11 +4608,59 @@ function Show-HistoryBoard([string]$SelectPath='') {
         try{
             & $layoutHeader
             $available=[Math]::Max(1,$split.ClientSize.Width-$split.SplitterWidth)
-            $pct=[Math]::Max(22,[Math]::Min(60,[int]$script:S.HistoryBoardSplitPercent))
-            $desired=[int]($available*($pct/100.0))
             $max=[Math]::Max(220,$available-300)
-            $desired=[Math]::Max(220,[Math]::Min($max,$desired))
+            $savedDistance=[int]$script:S.HistoryBoardSplitDistance
+            if($savedDistance -gt 0){
+                $desired=[Math]::Max(220,[Math]::Min($max,$savedDistance))
+            }else{
+                $pct=[Math]::Max(22,[Math]::Min(60,[int]$script:S.HistoryBoardSplitPercent))
+                $desired=[int]($available*($pct/100.0))
+                $desired=[Math]::Max(220,[Math]::Min($max,$desired))
+            }
             if($desired -gt 0 -and $desired -lt $available){$split.SplitterDistance=$desired}
+        }catch{}
+    }.GetNewClosure()
+
+    $historyLayoutState=[pscustomobject]@{Ready=$false}
+
+    $captureHistoryLayout={
+        try{
+            $bounds=if($dlg.WindowState -eq [System.Windows.Forms.FormWindowState]::Normal){$dlg.Bounds}else{$dlg.RestoreBounds}
+            if($bounds.Width -ge 840 -and $bounds.Height -ge 540){
+                $script:S.HistoryBoardWidth=[int]$bounds.Width
+                $script:S.HistoryBoardHeight=[int]$bounds.Height
+                $script:S.HistoryBoardX=[int]$bounds.Left
+                $script:S.HistoryBoardY=[int]$bounds.Top
+            }
+            $script:S.HistoryBoardMaximized=($dlg.WindowState -eq [System.Windows.Forms.FormWindowState]::Maximized)
+
+            $available=[Math]::Max(1,$split.ClientSize.Width-$split.SplitterWidth)
+            $distance=[int]$split.SplitterDistance
+            if($distance -gt 0){
+                $script:S.HistoryBoardSplitDistance=$distance
+                $pct=[int][Math]::Round(($distance/[double]$available)*100)
+                $script:S.HistoryBoardSplitPercent=[Math]::Max(10,[Math]::Min(80,$pct))
+            }
+
+            $weightValues=New-Object System.Collections.Generic.List[string]
+            foreach($name in @('date','time','title','ticker','main')){
+                $v=[double]$grid.Columns[$name].FillWeight
+                $weightValues.Add($v.ToString('0.###',[System.Globalization.CultureInfo]::InvariantCulture))
+            }
+            $script:S.HistoryBoardColumnWeights=($weightValues.ToArray() -join ',')
+
+            $orderedCols=@($grid.Columns | Sort-Object DisplayIndex)
+            $orderNames=New-Object System.Collections.Generic.List[string]
+            foreach($col in $orderedCols){$orderNames.Add([string]$col.Name)}
+            $script:S.HistoryBoardColumnOrder=($orderNames.ToArray() -join ',')
+        }catch{Log ('history layout capture failed: '+$_.Exception.Message)}
+    }.GetNewClosure()
+
+    $scheduleHistoryLayoutSave={
+        try{
+            if(-not [bool]$historyLayoutState.Ready){return}
+            & $captureHistoryLayout
+            Schedule-SettingsSave 300
         }catch{}
     }.GetNewClosure()
 
@@ -4524,6 +4673,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
             & $applySplit
             & $loadRows
             & $showSelected
+            $historyLayoutState.Ready=$true
         }catch{
             Log ("history shown failed: "+$_.Exception.Message)
         }
@@ -4534,25 +4684,17 @@ function Show-HistoryBoard([string]$SelectPath='') {
         try{& $layoutHeader}catch{}
     }.GetNewClosure()
     $dlg.Add_Resize($onHistoryResize)
-    $split.Add_SplitterMoved({
-        try{
-            $available=[Math]::Max(1,$split.ClientSize.Width-$split.SplitterWidth)
-            $pct=[int][Math]::Round(($split.SplitterDistance/[double]$available)*100)
-            $script:S.HistoryBoardSplitPercent=[Math]::Max(22,[Math]::Min(60,$pct))
-        }catch{}
-    })
+    $dlg.Add_ResizeEnd($scheduleHistoryLayoutSave)
+    $dlg.Add_Move($scheduleHistoryLayoutSave)
+
+    $split.Add_SplitterMoved($scheduleHistoryLayoutSave)
+    $grid.Add_ColumnWidthChanged($scheduleHistoryLayoutSave)
+    $grid.Add_ColumnDisplayIndexChanged($scheduleHistoryLayoutSave)
+
     $dlg.Add_FormClosing({
         try{
             try{$previewBindTimer.Stop();$previewBindTimer.Dispose()}catch{}
-            if($dlg.WindowState -eq [System.Windows.Forms.FormWindowState]::Normal){
-                $script:S.HistoryBoardWidth=$dlg.Width
-                $script:S.HistoryBoardHeight=$dlg.Height
-                $script:S.HistoryBoardX=$dlg.Left
-                $script:S.HistoryBoardY=$dlg.Top
-            }
-            $available=[Math]::Max(1,$split.ClientSize.Width-$split.SplitterWidth)
-            $pct=[int][Math]::Round(($split.SplitterDistance/[double]$available)*100)
-            $script:S.HistoryBoardSplitPercent=[Math]::Max(22,[Math]::Min(60,$pct))
+            & $captureHistoryLayout
             Save-Settings
         }catch{}
     })
@@ -5015,6 +5157,10 @@ function Save-Settings {
             HistoryBoardX=[int]$script:S.HistoryBoardX
             HistoryBoardY=[int]$script:S.HistoryBoardY
             HistoryBoardSplitPercent=[int]$script:S.HistoryBoardSplitPercent
+            HistoryBoardSplitDistance=[int]$script:S.HistoryBoardSplitDistance
+            HistoryBoardMaximized=[bool]$script:S.HistoryBoardMaximized
+            HistoryBoardColumnWeights=[string]$script:S.HistoryBoardColumnWeights
+            HistoryBoardColumnOrder=[string]$script:S.HistoryBoardColumnOrder
             TrayTickerRightMargin=[int]$script:S.TrayTickerRightMargin
             UpdateManifestUrl=[string]$script:S.UpdateManifestUrl
             AutoUpdateCheck=[bool]$script:S.AutoUpdateCheck
@@ -5200,7 +5346,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.3.7 진단
+노노 위젯 v1.3.8 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -6817,6 +6963,7 @@ function Show-TickerMiniWindow {
 }
 
 function Hide-TickerMiniWindow {
+    try{[void](Capture-TickerPlaybackState $script:TickerMiniBrowser)}catch{}
     $script:TickerMiniActive=$false
     try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
     try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
@@ -6841,6 +6988,7 @@ function Hide-TickerMiniWindow {
 
 function Hide-ToTray {
     Ensure-Tray
+    try{[void](Capture-TickerPlaybackState $TickerBrowser)}catch{}
     $Form.Hide()
     # Tray button hides only the main board.  The floating/docked ticker is the
     # compact replacement view: if enabled and not already visible, create/show
@@ -6993,13 +7141,14 @@ function Show-Settings {
 
     $settingsFooter=New-Object System.Windows.Forms.Panel
     $settingsFooter.Dock=[System.Windows.Forms.DockStyle]::Bottom
-    $settingsFooter.Height=64
+    $settingsFooter.Height=76
     $settingsFooter.Margin=0
     $settingsFooter.Padding=0
 
     $settingsScroll=New-Object System.Windows.Forms.Panel
     $settingsScroll.Dock=[System.Windows.Forms.DockStyle]::Fill
     $settingsScroll.AutoScroll=$true
+    $settingsScroll.Padding=New-Object System.Windows.Forms.Padding(0,0,0,16)
 
     $settingsRoot.Controls.Add($settingsScroll)
     $settingsRoot.Controls.Add($settingsFooter)
@@ -7015,7 +7164,7 @@ function Show-Settings {
     $table.RowCount=16
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,165)))
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
-    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,66,92,82,170,118)){
+    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,90,100,92,200,160)){
         [void]$table.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,$rh)))
     }
     $settingsScroll.Controls.Add($table)
@@ -7509,6 +7658,7 @@ function Show-Settings {
     $TickerHelp=New-Object System.Windows.Forms.Label
     $TickerHelp.Text='최근 N회는 최신 N개 브리핑의 모든 표시 파트를 롤링 풀로 사용합니다. 새 브리핑이 들어오면 가장 오래된 브리핑은 자동 제외 · 랜덤은 직전 파트 중복 없이 무작위.'
     $TickerHelp.Dock=[System.Windows.Forms.DockStyle]::Fill
+    $TickerHelp.AutoSize=$false
     $TickerHelp.TextAlign=[System.Drawing.ContentAlignment]::MiddleLeft
     $TickerHelp.ForeColor=[System.Drawing.Color]::DimGray
     $TickerSettings.SetColumnSpan($TickerHelp,4)
@@ -7525,7 +7675,7 @@ function Show-Settings {
     $TrayTickerPanel.RowCount=2
     $TrayTickerPanel.Margin=0
     [void]$TrayTickerPanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,42)))
-    [void]$TrayTickerPanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,72)))
+    [void]$TrayTickerPanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,112)))
     [void]$TrayTickerPanel.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,130)))
     [void]$TrayTickerPanel.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,145)))
     [void]$TrayTickerPanel.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,145)))
@@ -7589,6 +7739,8 @@ function Show-Settings {
     $TrayHelp=New-Object System.Windows.Forms.Label
     $TrayHelp.Text='점=이동 · 더블클릭=기본크기 · 작업표시줄에 놓으면 바로 위에 고정 · 밖으로 빼면 해제 · 우하단=크기조절'
     $TrayHelp.Dock=[System.Windows.Forms.DockStyle]::Fill
+    $TrayHelp.AutoSize=$false
+    $TrayHelp.Padding=New-Object System.Windows.Forms.Padding(0,4,0,0)
     $TrayHelp.TextAlign=[System.Drawing.ContentAlignment]::MiddleLeft
     $TrayHelp.ForeColor=[System.Drawing.Color]::DimGray
     $TrayTickerPanel.SetColumnSpan($TrayHelp,3)
@@ -7787,15 +7939,17 @@ function Show-Settings {
             if($null -eq $scr){$scr=[System.Windows.Forms.Screen]::PrimaryScreen}
             $wa=[System.Drawing.Rectangle]$scr.WorkingArea
             $edge=16
+            $bottomEdge=40
             $maxW=[int][Math]::Max(640,([int]$wa.Width-($edge*2)))
-            $maxH=[int][Math]::Max(480,([int]$wa.Height-($edge*2)))
+            $maxH=[int][Math]::Max(480,([int]$wa.Height-$edge-$bottomEdge))
             $w=[int][Math]::Min([int]$dlg.Width,$maxW)
             $h=[int][Math]::Min([int]$dlg.Height,$maxH)
             $p=Get-NonoCenteredPoint $wa $w $h
             $x=[int][Math]::Max(([int]$wa.Left+$edge),[int]$p.X)
             $y=[int][Math]::Max(([int]$wa.Top+$edge),[int]$p.Y)
             if(($x+$w) -gt ([int]$wa.Right-$edge)){$x=[int]$wa.Right-$edge-$w}
-            if(($y+$h) -gt ([int]$wa.Bottom-$edge)){$y=[int]$wa.Bottom-$edge-$h}
+            if(($y+$h) -gt ([int]$wa.Bottom-$bottomEdge)){$y=[int]$wa.Bottom-$bottomEdge-$h}
+            $dlg.MaximumSize=[System.Drawing.Size]::new($maxW,$maxH)
             $dlg.SetBounds($x,$y,$w,$h)
             $settingsFooter.BringToFront()
         }catch{}

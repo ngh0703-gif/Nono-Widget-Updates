@@ -101,7 +101,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.3\.7'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.3\.8'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -111,7 +111,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.3\.7'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.3\.8'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
@@ -121,8 +121,11 @@ if($hideFn.Groups['b'].Value -notmatch 'Tray button hides only the main board'){
 if($sourceText -notmatch 'RowStyle\(\[System\.Windows\.Forms\.SizeType\]::Percent,100\)'){throw 'Floating ticker 100% row layout missing'}
 if($sourceText -notmatch 'settingsWA\.Height-24'){throw 'Settings window work-area height clamp missing'}
 if($sourceText -notmatch '\$settingsFooter\.Controls\.Add\(\$Buttons\)'){throw 'Fixed settings footer host missing'}
-if($sourceText -match 'Capture-TickerPlaybackState|TickerPlaybackStateJson|window\.nonoGetState|window\.nonoFreeze|resume\.ax'){throw 'Unstable exact-position ticker handoff remains'}
-if($sourceText -notmatch 'NONO_TICKER:'){throw 'Stable shared ticker index sync missing'}
+if($sourceText -notmatch 'function Capture-TickerPlaybackState' -or $sourceText -notmatch 'window\.nonoGetState'){throw 'Exact-position ticker handoff missing'}
+if($sourceText -notmatch 'function finiteNum\(v\)'){throw 'IE11-safe ticker numeric helper missing'}
+if($sourceText -match 'Number\.isFinite'){throw 'IE-incompatible Number.isFinite remains in ticker engine'}
+if($sourceText -notmatch 'resume\.ax' -or $sourceText -notmatch 'Capture-TickerPlaybackState \$TickerBrowser' -or $sourceText -notmatch 'Capture-TickerPlaybackState \$script:TickerMiniBrowser'){throw 'Bidirectional ticker position handoff missing'}
+if($sourceText -notmatch 'NONO_TICKER:'){throw 'Shared ticker index sync missing'}
 if($sourceText -notmatch '\$Timer\.Interval=3000'){throw 'Optimized main timer interval missing'}
 if($sourceText -notmatch 'WebViewObserverHeartbeatAt'){throw 'Adaptive observer heartbeat missing'}
 if($sourceText -notmatch 'function Schedule-SettingsSave'){throw 'Debounced settings save missing'}
@@ -131,6 +134,13 @@ if($sourceText -match 'function New-NonoBackup|function Save-NonoLayoutProfile|f
 if(-not $sourceText.Contains("elseif(`$wholeExcluded){'X'}") -or -not $sourceText.Contains("'△'")){throw 'Compact O/X history status missing'}
 if($sourceText -notmatch 'SetCurrentProcessExplicitAppUserModelID'){throw 'Nono taskbar AppID missing'}
 if($sourceText -notmatch '\$settingsScroll\.AutoScrollMargin=New-Object System\.Drawing\.Size\(0,40\)'){throw 'Settings scroll bottom breathing room missing'}
+if($sourceText -notmatch '\$settingsFooter\.Height=76'){throw 'Settings footer height 76 missing'}
+if($sourceText -notmatch '\$bottomEdge=40'){throw 'Settings work-area bottom safety margin missing'}
+if($sourceText -notmatch 'RowStyle\(\[System\.Windows\.Forms\.SizeType\]::Absolute,112\)'){throw 'Floating settings help row is still too short'}
+if($sourceText -notmatch 'HistoryBoardSplitDistance' -or $sourceText -notmatch 'HistoryBoardColumnWeights' -or $sourceText -notmatch 'HistoryBoardColumnOrder'){throw 'History layout persistence settings missing'}
+if($sourceText -notmatch '\$grid\.AllowUserToOrderColumns=\$true'){throw 'History column order customization missing'}
+if($sourceText -notmatch '\$dlg\.Add_ResizeEnd\(\$scheduleHistoryLayoutSave\)'){throw 'History size persistence event missing'}
+if($sourceText -notmatch '\$grid\.Add_ColumnWidthChanged\(\$scheduleHistoryLayoutSave\)'){throw 'History column width persistence event missing'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 $autoDockFn=[regex]::Match($sourceText,'function Update-TickerAutoDockState\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -match 'SetTaskbarOwner|AttachToTaskbar'){throw 'AutoDock must not bind to Shell_TrayWnd'}

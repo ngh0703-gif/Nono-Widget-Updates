@@ -191,7 +191,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$settingsScroll.AutoScroll=$true", SOURCE)
         self.assertIn("$settingsFooter=New-Object System.Windows.Forms.Panel", SOURCE)
         self.assertIn("$settingsFooter.Dock=[System.Windows.Forms.DockStyle]::Bottom", SOURCE)
-        self.assertIn("$settingsFooter.Height=64", SOURCE)
+        self.assertIn("$settingsFooter.Height=76", SOURCE)
         self.assertIn("$settingsScroll.AutoScrollMargin=New-Object System.Drawing.Size(0,40)", SOURCE)
         self.assertIn("$settingsFooter.Controls.Add($Buttons)", SOURCE)
         self.assertIn("$Cancel.Text='취소'; $Cancel.Width=88; $Cancel.Height=34", SOURCE)
@@ -350,11 +350,11 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("점=이동 · 더블클릭=기본크기", SOURCE)
         self.assertIn("$settingsScroll.AutoScroll=$true", SOURCE)
         self.assertIn("$settingsFooter.Dock=[System.Windows.Forms.DockStyle]::Bottom", SOURCE)
-        self.assertIn("$settingsFooter.Height=64", SOURCE)
+        self.assertIn("$settingsFooter.Height=76", SOURCE)
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.3.7'", SOURCE)
+        self.assertIn("Trace 'START 1.3.8'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -412,7 +412,7 @@ class TickerContractTests(unittest.TestCase):
     def test_settings_footer_is_hard_docked_and_screen_safe(self):
         self.assertIn("$settingsFooter=New-Object System.Windows.Forms.Panel", SOURCE)
         self.assertIn("$settingsFooter.Dock=[System.Windows.Forms.DockStyle]::Bottom", SOURCE)
-        self.assertIn("$settingsFooter.Height=64", SOURCE)
+        self.assertIn("$settingsFooter.Height=76", SOURCE)
         self.assertIn("$settingsFooter.Controls.Add($Buttons)", SOURCE)
         self.assertIn("$settingsFooter.BringToFront()", SOURCE)
         self.assertIn("$edge=16", SOURCE)
@@ -440,17 +440,22 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$UpdateCheck.Text='업데이트 확인'", SOURCE)
         self.assertIn("$UpdateCheck.Add_Click({ Invoke-NonoUpdateCheck $false })", SOURCE)
 
-    def test_v137_ticker_handoff_uses_stable_shared_index_without_exact_x_resume(self):
-        self.assertIn("NONO_TICKER:", SOURCE)
-        self.assertIn("function Start-MiniTickerAnimation", SOURCE)
-        self.assertIn("Schedule-MainTickerRender 90", SOURCE)
-        for token in ("Capture-TickerPlaybackState", "TickerPlaybackStateJson",
-                      "window.nonoGetState", "window.nonoFreeze", "resume.ax",
-                      "Number.isFinite(Number(resume"):
-            self.assertNotIn(token, SOURCE)
+    def test_v138_ticker_handoff_preserves_exact_scroll_position_with_ie11_safe_js(self):
+        for token in (
+            "function Capture-TickerPlaybackState", "function Get-TickerResumeJson",
+            "window.nonoGetState", "window.nonoFreeze",
+            "Capture-TickerPlaybackState $TickerBrowser",
+            "Capture-TickerPlaybackState $script:TickerMiniBrowser",
+            "resume.ax", "resume.aIdx", "function finiteNum(v)",
+        ):
+            self.assertIn(token, SOURCE)
+        self.assertNotIn("Number.isFinite", SOURCE)
+        ticker = re.search(r"function Get-TickerHtml.*?function Initialize-TickerWebBrowser", SOURCE, re.S)
+        self.assertIsNotNone(ticker)
+        self.assertNotIn("=>", ticker.group(0))
 
 
-    def test_v137_optimization_contract(self):
+    def test_v138_optimization_contract(self):
         self.assertIn("$Timer.Interval=3000", SOURCE)
         self.assertIn("WebViewObserverHeartbeatAt", SOURCE)
         self.assertIn("setInterval(postHeartbeat,45000)", SOURCE)
@@ -461,7 +466,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("WebViewWatchdogTick", SOURCE)
         self.assertNotIn("Load-Status", SOURCE)
 
-    def test_v137_history_recovery_is_manual_only(self):
+    def test_v138_history_recovery_is_manual_only(self):
         self.assertNotIn("HistoryRecoveryEnabled", SOURCE)
         self.assertIn("수동 복구 · 최근", SOURCE)
         nav = re.search(r"add_NavigationCompleted.*?\$script:WebView2Ready", SOURCE, re.S)
@@ -469,18 +474,36 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("Start-HistoryRecovery", nav.group(0))
         self.assertIn("$RecoveryNow.Add_Click", SOURCE)
 
-    def test_v137_history_grid_uses_compact_status_symbols(self):
+    def test_v138_history_grid_uses_compact_status_symbols(self):
         self.assertIn("elseif($wholeExcluded){'X'}", SOURCE)
         self.assertIn("elseif($partsExcluded.Count -gt 0){'△'}", SOURCE)
         self.assertIn("else{'O'}", SOURCE)
         self.assertIn("$grid.Columns['ticker'].FillWeight=12", SOURCE)
         self.assertIn("$grid.Columns['main'].FillWeight=12", SOURCE)
 
-    def test_v137_taskbar_icon_and_legacy_parenting_cleanup(self):
+    def test_v138_taskbar_icon_and_legacy_parenting_cleanup(self):
         self.assertIn("SetCurrentProcessExplicitAppUserModelID", SOURCE)
         self.assertIn("$bf.Icon=New-Object System.Drawing.Icon", SOURCE)
         for token in ("SetParent(", "AttachToTaskbar", "DetachFromTaskbar", "ClearWindowOwner", "IsTaskbarChild"):
             self.assertNotIn(token, SOURCE)
+
+    def test_v138_history_board_layout_persists_size_split_and_columns(self):
+        for token in (
+            "HistoryBoardSplitDistance", "HistoryBoardMaximized",
+            "HistoryBoardColumnWeights", "HistoryBoardColumnOrder",
+            "$grid.AllowUserToOrderColumns=$true",
+            "$dlg.Add_ResizeEnd($scheduleHistoryLayoutSave)",
+            "$split.Add_SplitterMoved($scheduleHistoryLayoutSave)",
+            "$grid.Add_ColumnWidthChanged($scheduleHistoryLayoutSave)",
+            "$grid.Add_ColumnDisplayIndexChanged($scheduleHistoryLayoutSave)",
+        ):
+            self.assertIn(token, SOURCE)
+
+    def test_v138_settings_bottom_rows_have_dpi_safe_room(self):
+        self.assertIn("$settingsFooter.Height=76", SOURCE)
+        self.assertIn("$bottomEdge=40", SOURCE)
+        self.assertIn("RowStyle([System.Windows.Forms.SizeType]::Absolute,112)", SOURCE)
+        self.assertIn("@(42,58,42,42,42,42,42,44,44,76,64,90,100,92,200,160)", SOURCE)
 
     def test_release_version_matches_windows_preflight_contract(self):
         app = re.search(r"\$script:AppVersion='([^']+)'", SOURCE)
@@ -513,7 +536,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.3.7'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.3.8'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
