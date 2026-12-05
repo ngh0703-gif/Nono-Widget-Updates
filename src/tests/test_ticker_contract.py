@@ -95,7 +95,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("function Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
         self.assertIn("$dock=$task.Contains($cur)", SOURCE)
-        self.assertIn("independent top-level", SOURCE)
+        self.assertIn("Never parent/own it to Explorer", SOURCE)
         auto = re.search(r"function Update-TickerAutoDockState.*?function Reset-TickerMiniDefaultSize", SOURCE, re.S)
         self.assertIsNotNone(auto)
         self.assertNotIn("SetTaskbarOwner", auto.group(0))
@@ -233,8 +233,8 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("($Task.Height-$h)/2.0", SOURCE)
         self.assertIn("($Task.Width-$w)/2.0", SOURCE)
-        self.assertIn("$x=$Task.Right", SOURCE)
-        self.assertIn("$x=$Task.Left-$w", SOURCE)
+        self.assertIn("$x=$Task.Left+[int][Math]::Floor(($Task.Width-$w)/2.0)", SOURCE)
+        self.assertIn("$y=[Math]::Max($Task.Top,[Math]::Min($Task.Bottom-$h,$Current.Top))", SOURCE)
 
 
     def test_tray_notification_contract_and_alert_path_alive(self):
