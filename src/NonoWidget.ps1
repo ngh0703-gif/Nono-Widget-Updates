@@ -162,6 +162,21 @@ public static class NonoNative
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
     private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
 
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool ScreenToClient(IntPtr hWnd, ref Point lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hWnd);
 
@@ -184,19 +199,33 @@ public static class NonoNative
         int X, int Y, int cx, int cy, uint uFlags);
 
     private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+    private static readonly IntPtr HWND_TOP = IntPtr.Zero;
     private const int GWL_STYLE = -16;
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TOPMOST = 0x00000008;
+    private const long WS_POPUP = unchecked((long)0x80000000);
+    private const long WS_CHILD = 0x40000000L;
+    private const long WS_CLIPSIBLINGS = 0x04000000L;
+    private const long WS_CLIPCHILDREN = 0x02000000L;
+    private const long WS_EX_LAYERED = 0x00080000L;
     private const int DWMWA_CLOAKED = 14;
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_FRAMECHANGED = 0x0020;
     private const uint SWP_SHOWWINDOW = 0x0040;
+    private const uint SWP_HIDEWINDOW = 0x0080;
 
     private static IntPtr GetWindowLongPtrCompat(IntPtr hWnd, int nIndex)
     {
         if (IntPtr.Size == 8) return GetWindowLongPtr64(hWnd, nIndex);
         return new IntPtr(GetWindowLong32(hWnd, nIndex));
+    }
+
+    private static IntPtr SetWindowLongPtrCompat(IntPtr hWnd, int nIndex, IntPtr value)
+    {
+        if (IntPtr.Size == 8) return SetWindowLongPtr64(hWnd, nIndex, value);
+        return new IntPtr(SetWindowLong32(hWnd, nIndex, value.ToInt32()));
     }
 
     private static string WindowClassName(IntPtr hwnd)
@@ -210,6 +239,93 @@ public static class NonoNative
     {
         if (form == null || form.IsDisposed || !form.IsHandleCreated) return IntPtr.Zero;
         return GetParent(form.Handle);
+    }
+
+    public static IntPtr GetTaskbarHandle()
+    {
+        IntPtr tray = FindWindow("Shell_TrayWnd", null);
+        return tray != IntPtr.Zero && IsWindow(tray) ? tray : IntPtr.Zero;
+    }
+
+    public static bool IsTaskbarChildMinimal(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
+        IntPtr tray = GetTaskbarHandle();
+        return tray != IntPtr.Zero && GetParent(form.Handle) == tray;
+    }
+
+    public static bool AttachTaskbarChildMinimal(Form form, int screenX, int screenY, int width, int height)
+    {
+        if (form == null || form.IsDisposed) return false;
+        IntPtr hwnd = form.Handle;
+        IntPtr tray = GetTaskbarHandle();
+        if (hwnd == IntPtr.Zero || tray == IntPtr.Zero) return false;
+
+        // Minimal Win11 taskbar child path: no layered alpha, no region, no
+        // forced redraw.  Convert style BEFORE SetParent, then explicitly raise
+        // to HWND_TOP inside Shell_TrayWnd's child z-order.
+        long style = GetWindowLongPtrCompat(hwnd, GWL_STYLE).ToInt64();
+        style &= ~WS_POPUP;
+        style |= WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+        SetWindowLongPtrCompat(hwnd, GWL_STYLE, new IntPtr(style));
+
+        long exStyle = GetWindowLongPtrCompat(hwnd, GWL_EXSTYLE).ToInt64();
+        exStyle &= ~WS_EX_LAYERED;
+        exStyle &= ~WS_EX_TOPMOST;
+        SetWindowLongPtrCompat(hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
+
+        SetParent(hwnd, tray);
+        if (GetParent(hwnd) != tray) return false;
+
+        Point p = new Point(screenX, screenY);
+        if (!ScreenToClient(tray, ref p)) return false;
+
+        return SetWindowPos(
+            hwnd, HWND_TOP,
+            p.X, p.Y, Math.Max(1, width), Math.Max(1, height),
+            SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    }
+
+    public static bool PositionTaskbarChildMinimal(Form form, int screenX, int screenY, int width, int height)
+    {
+        if (!IsTaskbarChildMinimal(form)) return false;
+        IntPtr tray = GetTaskbarHandle();
+        Point p = new Point(screenX, screenY);
+        if (tray == IntPtr.Zero || !ScreenToClient(tray, ref p)) return false;
+        return SetWindowPos(
+            form.Handle, HWND_TOP,
+            p.X, p.Y, Math.Max(1, width), Math.Max(1, height),
+            SWP_NOACTIVATE);
+    }
+
+    public static bool RaiseTaskbarChildMinimal(Form form)
+    {
+        if (!IsTaskbarChildMinimal(form)) return false;
+        return SetWindowPos(
+            form.Handle, HWND_TOP,
+            0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    public static bool DetachTaskbarChildMinimal(Form form, int screenX, int screenY, int width, int height, bool showWindow)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
+        IntPtr hwnd = form.Handle;
+
+        if (GetParent(hwnd) != IntPtr.Zero)
+            SetParent(hwnd, IntPtr.Zero);
+
+        long style = GetWindowLongPtrCompat(hwnd, GWL_STYLE).ToInt64();
+        style &= ~(WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
+        style |= WS_POPUP;
+        SetWindowLongPtrCompat(hwnd, GWL_STYLE, new IntPtr(style));
+
+        uint flags = SWP_NOACTIVATE | SWP_FRAMECHANGED |
+                     (showWindow ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
+        return SetWindowPos(
+            hwnd, HWND_TOP,
+            screenX, screenY, Math.Max(1, width), Math.Max(1, height),
+            flags);
     }
 
     public static void KeepTopMostNoActivate(Form form)
@@ -400,8 +516,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.20'
-$script:AppVersion='1.4.20'
+Trace 'START 1.4.21'
+$script:AppVersion='1.4.21'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -569,6 +685,10 @@ $script:TickerMiniOcclusionTimer = $null
 $script:TickerMiniZRepairTimer = $null
 $script:TickerMiniLastZRepairAt = [datetime]::MinValue
 $script:TickerMiniZRepairCount = 0
+$script:TickerMiniTaskbarChild = $false
+$script:TickerMiniTaskbarChildDisabled = $false
+$script:TickerMiniTaskbarChildVerifyTimer = $null
+$script:TickerMiniLastTaskbarChild = 'none'
 $script:MainTickerRenderTimer = $null
 $script:TickerMiniStage = $null
 $script:HistoryOpenTimer = $null
