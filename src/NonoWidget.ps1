@@ -688,6 +688,7 @@ $script:TickerMiniZRepairCount = 0
 $script:TickerMiniTaskbarChild = $false
 $script:TickerMiniTaskbarChildDisabled = $false
 $script:TickerMiniTaskbarChildVerifyTimer = $null
+$script:TickerMiniTaskbarChildVerifyAttempts = 0
 $script:TickerMiniLastTaskbarChild = 'none'
 $script:MainTickerRenderTimer = $null
 $script:TickerMiniStage = $null
@@ -8573,7 +8574,15 @@ function Show-Settings {
         Apply-ResponsiveLayout
         Restart-BriefingTickerTimer
         if(Test-TickerMiniShown){
-            if([bool]$script:S.TrayTickerEnabled){ Position-TickerMiniWindow;Apply-MiniTickerVisuals }
+            if([bool]$script:S.TrayTickerEnabled){
+                if($script:TickerMiniTaskbarChild){[void](Detach-TickerMiniTaskbarChild $true 'settings-apply')}
+                if([string]$script:S.TrayTickerMode -eq 'Overlay'){$script:TickerMiniTaskbarChildDisabled=$false}
+                Position-TickerMiniWindow
+                Apply-MiniTickerVisuals
+                if($script:TickerMiniState -eq 'Overlay' -and -not $script:TickerMiniTaskbarChildDisabled){
+                    [void](Attach-TickerMiniTaskbarChild 'settings-apply')
+                }
+            }
             else { Hide-TickerMiniWindow 'settings-disabled' }
         }
         Layout-MainResizeZones
