@@ -67,7 +67,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.1 docks one independent top-level ticker adjacent to the taskbar
+# v1.4.2 docks one independent top-level ticker adjacent to the taskbar
 # to the taskbar. Production must never parent or own it to Shell_TrayWnd.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Update-TickerAutoDockState'){throw 'AutoDock state handler missing'}
@@ -85,9 +85,14 @@ if($sourceText -notmatch 'NONO_OPEN:'){throw 'Ticker no-navigation open path mis
 if($sourceText -match '\$settingsWA\.Left\+\[int\]' -or $sourceText -match '\$settingsWA\.Top\+\[int\]'){throw 'Unsafe settings Object[] addition path remains'}
 if($sourceText -notmatch '\$dock=\$task\.Contains\(\$cur\)'){throw 'Release-point-only dock/undock contract missing'}
 if($sourceText -match 'Contains\(\[System\.Drawing\.Point\]::new\(\$cx,\$cy\)\)'){throw 'Legacy overlap-based redock heuristic remains'}
-if($sourceText -notmatch 'Get-NonoEdgeDockBounds'){throw 'Taskbar-adjacent dock bounds helper missing'}
-if($sourceText -notmatch '\$y=\$Task\.Top-\$h-\$gap' -or $sourceText -notmatch '\$y=\$Task\.Bottom\+\$gap'){throw 'Horizontal taskbar-adjacent snap missing'}
-if($sourceText -match 'StartTaskbarZOrderWatch|StopTaskbarZOrderWatch|SetWinEventHook|UnhookWinEvent'){throw 'Explorer taskbar z-order hook still present'}
+if($sourceText -notmatch 'Get-NonoPseudoDockBounds'){throw 'Visual taskbar pseudo-dock helper missing'}
+if($sourceText -notmatch '\(\$Task\.Height-\$h\)/2\.0' -or $sourceText -notmatch '\(\$Task\.Width-\$w\)/2\.0'){throw 'In-taskbar pseudo-dock centering formula missing'}
+if($sourceText -notmatch 'function Start-TickerMiniHealthGuard' -or $sourceText -notmatch 'function Stop-TickerMiniHealthGuard'){throw 'Ticker health guard missing'}
+if($sourceText -notmatch '\$timer\.Interval=750'){throw 'Ticker health guard interval missing'}
+if($sourceText -notmatch 'IsTaskbarOverflowOpen\(\)' -or $sourceText -notmatch 'IsFormNativeVisible' -or $sourceText -notmatch 'IsFormNativeTopMost'){throw 'Ticker health guard native probes missing'}
+if($sourceText -match 'StartTaskbarZOrderWatch|StopTaskbarZOrderWatch|SetWinEventHook|UnhookWinEvent'){throw 'Explorer taskbar event hook still present'}
+if($sourceText -match '\$f\.TopMost=\[bool\]\$script:S\.TrayTickerTopMost\s+\}else\{'){throw 'Collapsed ticker TopMost branch remains'}
+if($sourceText -match 'catch \{\}\s+try'){throw 'Collapsed try/catch lines remain'}
 if($sourceText -notmatch 'Remove-NonoBriefingMarker'){throw 'Visible briefing marker sanitizer missing'}
 if($sourceText -notmatch 'function messageId\(node\)'){throw 'Recovery message-id extractor missing'}
 if($sourceText -notmatch 'history duplicate suppressed cross-path'){throw 'Cross-path persistence dedupe missing'}
@@ -101,7 +106,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.1'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.2'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -111,7 +116,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.1'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.2'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}

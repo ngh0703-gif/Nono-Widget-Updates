@@ -104,23 +104,17 @@ class TickerContractTests(unittest.TestCase):
         self.assertRegex(SOURCE, r"default\s*\{\s*return \[pscustomobject\]@\{PxPerSec=20\.0")
         self.assertNotIn("PxPerSec=35.0", SOURCE)
 
-    def test_taskbar_docking_is_pseudo_dock_outside_shell_tray(self):
+    def test_taskbar_docking_is_visual_pseudo_dock_without_shell_parenting(self):
         self.assertIn("TrayTickerMode = 'AutoDock'", SOURCE)
-        self.assertIn("function Get-NonoEdgeDockBounds", SOURCE)
+        self.assertIn("function Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
         self.assertIn("$dock=$task.Contains($cur)", SOURCE)
-        self.assertIn("outside the Explorer taskbar surface", SOURCE)
-        self.assertIn("$gap=2", SOURCE)
-        auto = re.search(r"function Update-TickerAutoDockState.*?function Reset-TickerMiniDefaultSize", SOURCE, re.S)
-        self.assertIsNotNone(auto)
+        self.assertIn("($Task.Height-$h)/2.0", SOURCE)
+        self.assertIn("($Task.Width-$w)/2.0", SOURCE)
         self.assertNotIn("SetTaskbarOwner", SOURCE)
         self.assertNotIn("AttachToTaskbar", SOURCE)
-        self.assertIn("$y=$Task.Top-$h-$gap", SOURCE)
-        self.assertIn("$y=$Task.Bottom+$gap", SOURCE)
-        self.assertIn("$x=$Task.Right+$gap", SOURCE)
-        self.assertIn("$x=$Task.Left-$w-$gap", SOURCE)
-        self.assertNotIn("($Task.Height-$h)/2.0", SOURCE)
-        self.assertNotIn("($Task.Width-$w)/2.0", SOURCE)
+        self.assertNotIn("SetParent(", SOURCE)
+
 
     def test_history_binding_restores_stable_row_flow(self):
         self.assertIn("function Fill-HistoryBoardGrid", SOURCE)
@@ -180,14 +174,15 @@ class TickerContractTests(unittest.TestCase):
         for token in ("HistoryBoardX", "HistoryBoardY", "FormStartPosition]::Manual", "-ms-autohiding-scrollbar", "scrollbar-face-color"):
             self.assertIn(token, SOURCE)
 
-    def test_autodocked_ticker_uses_taskbar_adjacent_overlay_without_shell_hooks(self):
-        self.assertNotIn("$script:TickerMiniOwnerGuardTimer", SOURCE)
-        self.assertNotIn("$script:TickerMiniDockGuardTimer", SOURCE)
-        self.assertNotIn("$script:TickerMiniZRepairTimer", SOURCE)
-        self.assertIn("function Get-NonoEdgeDockBounds", SOURCE)
-        self.assertIn("$dock=$task.Contains($cur)", SOURCE)
-        self.assertIn("$y=$Task.Top-$h-$gap", SOURCE)
-        self.assertIn("$y=$Task.Bottom+$gap", SOURCE)
+    def test_autodocked_ticker_uses_state_health_guard_without_shell_event_hooks(self):
+        self.assertIn("function Get-NonoPseudoDockBounds", SOURCE)
+        self.assertIn("function Start-TickerMiniHealthGuard", SOURCE)
+        self.assertIn("function Stop-TickerMiniHealthGuard", SOURCE)
+        self.assertIn("$timer.Interval=750", SOURCE)
+        self.assertIn("[NonoNative]::IsTaskbarOverflowOpen()", SOURCE)
+        self.assertIn("[NonoNative]::IsFormNativeVisible($f)", SOURCE)
+        self.assertIn("[NonoNative]::IsFormNativeTopMost($f)", SOURCE)
+        self.assertIn("mini ticker health recovered:", SOURCE)
         self.assertNotIn("StartTaskbarZOrderWatch", SOURCE)
         self.assertNotIn("StopTaskbarZOrderWatch", SOURCE)
         self.assertNotIn("SetWinEventHook", SOURCE)
@@ -256,7 +251,7 @@ class TickerContractTests(unittest.TestCase):
         body = auto.group(0)
         self.assertIn("$dock=$task.Contains($cur)", body)
         self.assertNotIn("$task.Contains([System.Drawing.Point]::new($cx,$cy))", body)
-        self.assertIn("Get-NonoEdgeDockBounds", SOURCE)
+        self.assertIn("Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("$gap=2", SOURCE)
         self.assertIn("$y=$Task.Top-$h-$gap", SOURCE)
         self.assertIn("$y=$Task.Bottom+$gap", SOURCE)
@@ -364,7 +359,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.1'", SOURCE)
+        self.assertIn("Trace 'START 1.4.2'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -450,7 +445,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$UpdateCheck.Text='업데이트 확인'", SOURCE)
         self.assertIn("$UpdateCheck.Add_Click({ Invoke-NonoUpdateCheck $false })", SOURCE)
 
-    def test_v141_ticker_handoff_preserves_exact_scroll_position_with_ie11_safe_js(self):
+    def test_v142_ticker_handoff_preserves_exact_scroll_position_with_ie11_safe_js(self):
         for token in (
             "function Capture-TickerPlaybackState", "function Get-TickerResumeJson",
             "window.nonoGetState", "window.nonoFreeze",
@@ -465,7 +460,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("=>", ticker.group(0))
 
 
-    def test_v141_optimization_contract(self):
+    def test_v142_optimization_contract(self):
         self.assertIn("$Timer.Interval=3000", SOURCE)
         self.assertIn("WebViewObserverHeartbeatAt", SOURCE)
         self.assertIn("setInterval(postHeartbeat,45000)", SOURCE)
@@ -476,7 +471,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("WebViewWatchdogTick", SOURCE)
         self.assertNotIn("Load-Status", SOURCE)
 
-    def test_v141_history_recovery_is_manual_only(self):
+    def test_v142_history_recovery_is_manual_only(self):
         self.assertNotIn("HistoryRecoveryEnabled", SOURCE)
         self.assertIn("수동 복구 · 최근", SOURCE)
         nav = re.search(r"add_NavigationCompleted.*?\$script:WebView2Ready", SOURCE, re.S)
@@ -484,20 +479,20 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("Start-HistoryRecovery", nav.group(0))
         self.assertIn("$RecoveryNow.Add_Click", SOURCE)
 
-    def test_v141_history_grid_uses_compact_status_symbols(self):
+    def test_v142_history_grid_uses_compact_status_symbols(self):
         self.assertIn("elseif($wholeExcluded){'X'}", SOURCE)
         self.assertIn("elseif($partsExcluded.Count -gt 0){'△'}", SOURCE)
         self.assertIn("else{'O'}", SOURCE)
         self.assertIn("$grid.Columns['ticker'].FillWeight=12", SOURCE)
         self.assertIn("$grid.Columns['main'].FillWeight=12", SOURCE)
 
-    def test_v141_taskbar_icon_and_legacy_parenting_cleanup(self):
+    def test_v142_taskbar_icon_and_legacy_parenting_cleanup(self):
         self.assertIn("SetCurrentProcessExplicitAppUserModelID", SOURCE)
         self.assertIn("$bf.Icon=New-Object System.Drawing.Icon", SOURCE)
         for token in ("SetParent(", "AttachToTaskbar", "DetachFromTaskbar", "ClearWindowOwner", "IsTaskbarChild"):
             self.assertNotIn(token, SOURCE)
 
-    def test_v141_history_board_layout_persists_size_split_and_columns(self):
+    def test_v142_history_board_layout_persists_size_split_and_columns(self):
         for token in (
             "HistoryBoardSplitDistance", "HistoryBoardMaximized",
             "HistoryBoardColumnWeights", "HistoryBoardColumnOrder",
@@ -511,13 +506,13 @@ class TickerContractTests(unittest.TestCase):
         ):
             self.assertIn(token, SOURCE)
 
-    def test_v141_settings_bottom_rows_have_dpi_safe_room(self):
+    def test_v142_settings_bottom_rows_have_dpi_safe_room(self):
         self.assertIn("$settingsFooter.Height=76", SOURCE)
         self.assertIn("$bottomEdge=40", SOURCE)
         self.assertIn("RowStyle([System.Windows.Forms.SizeType]::Absolute,112)", SOURCE)
         self.assertIn("@(42,58,42,42,42,42,42,44,44,76,64,90,100,92,200,160)", SOURCE)
 
-    def test_v141_history_board_uses_dedicated_layout_file_and_recovery_button(self):
+    def test_v142_history_board_uses_dedicated_layout_file_and_recovery_button(self):
         for token in (
             "$HistoryLayoutPath = Join-Path $AppDir 'history_layout.json'",
             "function Load-HistoryBoardLayout",
@@ -529,22 +524,29 @@ class TickerContractTests(unittest.TestCase):
         ):
             self.assertIn(token, SOURCE)
 
-    def test_v141_taskbar_dock_never_enters_explorer_surface(self):
+    def test_v142_taskbar_overflow_recovery_is_state_based_and_non_polluting(self):
         for token in (
-            "function Get-NonoEdgeDockBounds",
-            "$y=$Task.Top-$h-$gap",
-            "$y=$Task.Bottom+$gap",
-            "$x=$Task.Right+$gap",
-            "$x=$Task.Left-$w-$gap",
+            "function Get-NonoPseudoDockBounds",
+            "function Start-TickerMiniHealthGuard",
+            "function Stop-TickerMiniHealthGuard",
+            "IsTaskbarOverflowOpen()",
+            "IsFormNativeVisible",
+            "IsFormNativeTopMost",
+            "TickerMiniOverflowWasOpen",
+            "overflow-closed",
+            "topmost-lost",
+            "winforms-hidden",
+            "native-hidden",
         ):
             self.assertIn(token, SOURCE)
         for token in (
             "StartTaskbarZOrderWatch", "StopTaskbarZOrderWatch",
             "SetWinEventHook", "UnhookWinEvent",
-            "TaskbarOverflowOpen", "TopLevelWindowForOverflowXamlIsland",
-            "Get-NonoPseudoDockBounds",
+            "$f.TopMost=[bool]$script:S.TrayTickerTopMost        }else{        }",
+            "catch {}    try",
         ):
             self.assertNotIn(token, SOURCE)
+
 
 
     def test_release_version_matches_windows_preflight_contract(self):
@@ -578,7 +580,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.1'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.2'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
