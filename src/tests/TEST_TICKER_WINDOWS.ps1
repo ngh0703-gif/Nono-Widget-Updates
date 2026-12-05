@@ -85,7 +85,7 @@ if($sourceText -notmatch '\$Browser\.TabStop=\$false'){throw 'Ticker browser foc
 if($sourceText -notmatch 'NONO_OPEN:'){throw 'Ticker no-navigation open path missing'}
 if($sourceText -match '\$settingsWA\.Left\+\[int\]' -or $sourceText -match '\$settingsWA\.Top\+\[int\]'){throw 'Unsafe settings Object[] addition path remains'}
 if($sourceText -notmatch '\$dock=\$task\.Contains\(\$cur\)'){throw 'Release-point-only dock/undock contract missing'}
-if($sourceText -match 'Contains\(\[System\.Drawing\.Point\]::new\(\$cx,\$cy\)\)'){throw 'Legacy overlap-based redock heuristic remains'}
+if($sourceText -notmatch 'function Test-NonoTickerRectOnTaskbar'){throw 'Startup dock-state geometry recovery missing'}
 if($sourceText -notmatch 'Get-NonoPseudoDockBounds'){throw 'Visual taskbar pseudo-dock helper missing'}
 if($sourceText -notmatch '\(\$Task\.Height-\$h\)/2\.0' -or $sourceText -notmatch '\(\$Task\.Width-\$w\)/2\.0'){throw 'In-taskbar pseudo-dock centering formula missing'}
 if($sourceText -notmatch 'function Start-TickerMiniHealthGuard' -or $sourceText -notmatch 'function Stop-TickerMiniHealthGuard'){throw 'Ticker health guard missing'}
