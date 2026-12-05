@@ -372,7 +372,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.16'", SOURCE)
+        self.assertIn("Trace 'START 1.4.17'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -582,7 +582,14 @@ class TickerContractTests(unittest.TestCase):
             self.assertNotIn(legacy, SOURCE)
         self.assertIn("SetWinEventHook", SOURCE)
         self.assertIn("WINEVENT_SKIPOWNPROCESS", SOURCE)
-        self.assertIn("overlay-shell-event-delayed", SOURCE)
+        self.assertNotIn("overlay-shell-event-delayed", SOURCE)
+        helper = re.search(r"function Invoke-TickerMiniOverlayReassert.*?function Update-TickerAutoDockState", SOURCE, re.S)
+        self.assertIsNotNone(helper)
+        body = helper.group(0)
+        self.assertNotIn("Refresh-TickerMiniTaskbarPlacement", body)
+        self.assertIn("ReassertTopMostNoActivate", body)
+        self.assertIn(".Enabled", body)
+        self.assertIn("TickerMiniLastOverlayReassert", SOURCE)
 
 
     def test_release_version_matches_windows_preflight_contract(self):
@@ -616,7 +623,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.16'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.17'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
