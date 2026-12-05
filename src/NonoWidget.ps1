@@ -61,45 +61,13 @@ public class NonoTickerForm : NonoResponsiveForm
     private const int WM_MOUSEACTIVATE = 0x0021;
     private const int WM_SETTINGCHANGE = 0x001A;
     private const int WM_DISPLAYCHANGE = 0x007E;
-    private const int WM_APP_OVERLAY_SHELL = 0x8001;
     private const int MA_NOACTIVATE = 3;
-    private const uint EVENT_OBJECT_SHOW = 0x8002;
-    private const uint EVENT_OBJECT_HIDE = 0x8003;
-    private const uint EVENT_OBJECT_REORDER = 0x8004;
-    private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
-    private const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
-    private const uint GA_ROOT = 2;
     private static readonly int TaskbarCreatedMessage = RegisterWindowMessage("TaskbarCreated");
-
-    private delegate void WinEventDelegate(
-        IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
-        int idObject, int idChild, uint idEventThread, uint dwmsEventTime);
 
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern int RegisterWindowMessage(string lpString);
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr SetWinEventHook(
-        uint eventMin, uint eventMax, IntPtr hmodWinEventProc,
-        WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
-
-    [DllImport("user32.dll")]
-    private static extern bool UnhookWinEvent(IntPtr hWinEventHook);
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
-
-    [DllImport("user32.dll")]
-    private static extern bool PostMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
-
-    private IntPtr overlayShellHook = IntPtr.Zero;
-    private WinEventDelegate overlayShellDelegate = null;
-
     public event EventHandler GeometryEnvironmentChanged;
-    public event EventHandler OverlayShellActivity;
 
     protected override bool ShowWithoutActivation
     {
@@ -116,83 +84,11 @@ public class NonoTickerForm : NonoResponsiveForm
         }
     }
 
-    private static string ClassNameOf(IntPtr hwnd)
-    {
-        if (hwnd == IntPtr.Zero) return "";
-        var sb = new System.Text.StringBuilder(256);
-        return GetClassName(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
-    }
-
-    private static bool IsRelevantOverlayShellWindow(IntPtr hwnd)
-    {
-        if (hwnd == IntPtr.Zero) return false;
-        string c = ClassNameOf(hwnd);
-        IntPtr root = GetAncestor(hwnd, GA_ROOT);
-        string r = ClassNameOf(root);
-
-        Func<string, bool> relevant = delegate(string value)
-        {
-            if (String.IsNullOrEmpty(value)) return false;
-            return value.Equals("Shell_TrayWnd", StringComparison.OrdinalIgnoreCase) ||
-                   value.Equals("NotifyIconOverflowWindow", StringComparison.OrdinalIgnoreCase) ||
-                   value.Equals("TopLevelWindowForOverflowXamlIsland", StringComparison.OrdinalIgnoreCase) ||
-                   value.Equals("XamlExplorerHostIslandWindow", StringComparison.OrdinalIgnoreCase) ||
-                   value.Equals("Xaml_WindowedPopupClass", StringComparison.OrdinalIgnoreCase) ||
-                   value.IndexOf("Overflow", StringComparison.OrdinalIgnoreCase) >= 0;
-        };
-
-        return relevant(c) || relevant(r);
-    }
-
-    private void OverlayShellWinEvent(
-        IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
-        int idObject, int idChild, uint idEventThread, uint dwmsEventTime)
-    {
-        if (eventType < EVENT_OBJECT_SHOW || eventType > EVENT_OBJECT_REORDER) return;
-        if (!IsRelevantOverlayShellWindow(hwnd)) return;
-        if (!IsHandleCreated || IsDisposed) return;
-        PostMessage(Handle, WM_APP_OVERLAY_SHELL, IntPtr.Zero, IntPtr.Zero);
-    }
-
-    public bool StartOverlayShellWatch()
-    {
-        if (overlayShellHook != IntPtr.Zero) return true;
-        overlayShellDelegate = new WinEventDelegate(OverlayShellWinEvent);
-        overlayShellHook = SetWinEventHook(
-            EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER, IntPtr.Zero,
-            overlayShellDelegate, 0, 0,
-            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
-        return overlayShellHook != IntPtr.Zero;
-    }
-
-    public void StopOverlayShellWatch()
-    {
-        if (overlayShellHook != IntPtr.Zero)
-        {
-            UnhookWinEvent(overlayShellHook);
-            overlayShellHook = IntPtr.Zero;
-        }
-        overlayShellDelegate = null;
-    }
-
-    protected override void OnHandleDestroyed(EventArgs e)
-    {
-        StopOverlayShellWatch();
-        base.OnHandleDestroyed(e);
-    }
-
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == WM_MOUSEACTIVATE)
         {
             m.Result = (IntPtr)MA_NOACTIVATE;
-            return;
-        }
-        if (m.Msg == WM_APP_OVERLAY_SHELL)
-        {
-            EventHandler overlayHandler = OverlayShellActivity;
-            if (overlayHandler != null) overlayHandler(this, EventArgs.Empty);
-            m.Result = IntPtr.Zero;
             return;
         }
         base.WndProc(ref m);
@@ -234,6 +130,19 @@ public static class NonoNative
         public int Right;
         public int Bottom;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(POINT Point);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
 
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
@@ -394,6 +303,19 @@ public static class NonoNative
 
 
 
+    public static bool IsFormVisibleAtCenter(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated || !form.Visible) return false;
+        Rectangle r = form.RectangleToScreen(form.ClientRectangle);
+        if (r.Width <= 0 || r.Height <= 0) return false;
+        POINT p = new POINT();
+        p.X = r.Left + Math.Max(1, r.Width / 2);
+        p.Y = r.Top + Math.Max(1, r.Height / 2);
+        IntPtr hit = WindowFromPoint(p);
+        if (hit == IntPtr.Zero) return false;
+        return hit == form.Handle || IsChild(form.Handle, hit);
+    }
+
     public static Rectangle GetFormScreenRect(Form form)
     {
         RECT r;
@@ -478,8 +400,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.18'
-$script:AppVersion='1.4.18'
+Trace 'START 1.4.19'
+$script:AppVersion='1.4.19'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -643,10 +565,10 @@ $script:TickerMiniLastError = 'none'
 $script:TickerMiniRecoveryCount = 0
 $script:TickerMiniGeometryInternal = $false
 $script:TickerMiniShellRefreshTimer = $null
-$script:TickerMiniOverlayReassertTimer = $null
-$script:TickerMiniOverlayShellEventCount = 0
-$script:TickerMiniLastOverlayShellEvent = 'none'
-$script:TickerMiniLastOverlayReassert = 'none'
+$script:TickerMiniOcclusionTimer = $null
+$script:TickerMiniZRepairTimer = $null
+$script:TickerMiniLastZRepairAt = [datetime]::MinValue
+$script:TickerMiniZRepairCount = 0
 $script:MainTickerRenderTimer = $null
 $script:TickerMiniStage = $null
 $script:HistoryOpenTimer = $null
@@ -965,6 +887,8 @@ function Exit-NonoWidget {
     $script:ReallyExit=$true
 
     try { if($null -ne $script:MainTimer){ $script:MainTimer.Stop() } } catch {}
+    try { if($null -ne $script:TickerMiniOcclusionTimer){ $script:TickerMiniOcclusionTimer.Stop(); $script:TickerMiniOcclusionTimer.Dispose(); $script:TickerMiniOcclusionTimer=$null } } catch {}
+    try { if($null -ne $script:TickerMiniZRepairTimer){ $script:TickerMiniZRepairTimer.Stop(); $script:TickerMiniZRepairTimer.Dispose(); $script:TickerMiniZRepairTimer=$null } } catch {}
     try { if($null -ne $script:SettingsSaveTimer){$script:SettingsSaveTimer.Stop();$script:SettingsSaveTimer.Dispose();$script:SettingsSaveTimer=$null} } catch {}
     try { if($null -ne $script:TickerTimer){ $script:TickerTimer.Stop(); $script:TickerTimer.Dispose(); $script:TickerTimer=$null } } catch {}
     try { Stop-HistoryRecovery 'exit' } catch {}
@@ -5619,9 +5543,8 @@ function Show-NonoDiagnostics {
 - 마지막 Resize: $($script:TickerMiniLastResize)
 - 마지막 Dock: $($script:TickerMiniLastDock)
 - 마지막 Overlay: $($script:TickerMiniLastOverlay)
-- Overlay Shell 이벤트: $($script:TickerMiniOverlayShellEventCount)회
-- 마지막 Overlay Shell 이벤트: $($script:TickerMiniLastOverlayShellEvent)
-- 마지막 Overlay 재상승: $($script:TickerMiniLastOverlayReassert)
+- Overlay 실제 가림 복구: $($script:TickerMiniZRepairCount)회
+- 마지막 Overlay 복구: $(Format-NonoDiagTime $script:TickerMiniLastZRepairAt)
 - 마지막 Undock: $($script:TickerMiniLastUndock)
 - 마지막 오류: $($script:TickerMiniLastError)
 - 복구 횟수: $($script:TickerMiniRecoveryCount)
@@ -7058,42 +6981,6 @@ function Schedule-TickerMiniTaskbarRefresh([string]$Reason='shell-event') {
     }catch{Log ('mini ticker shell refresh schedule failed: '+$_.Exception.Message)}
 }
 
-function Invoke-TickerMiniOverlayReassert([string]$Reason='overlay-shell-event') {
-    try{
-        if([string]$script:S.TrayTickerMode -ne 'Overlay'){return}
-        if($script:TickerMiniState -ne 'Overlay'){return}
-        if(-not (Test-TickerMiniShown)){return}
-
-        # Windows 11 overflow animates/reorders Shell windows for a short burst.
-        # Fighting that burst produces visible flicker even when geometry stays
-        # fixed.  Do not reassert immediately.  Wait until Shell activity has
-        # been quiet for 520ms, then perform exactly one no-activate Z-order
-        # reassert.  Every new Shell event only restarts this one-shot timer.
-        if($null -eq $script:TickerMiniOverlayReassertTimer){
-            $script:TickerMiniOverlayReassertTimer=New-Object System.Windows.Forms.Timer
-            $script:TickerMiniOverlayReassertTimer.Interval=520
-            $script:TickerMiniOverlayReassertTimer.Add_Tick({
-                try{
-                    $script:TickerMiniOverlayReassertTimer.Stop()
-                    if([string]$script:S.TrayTickerMode -eq 'Overlay' -and
-                       $script:TickerMiniState -eq 'Overlay' -and
-                       (Test-TickerMiniShown)){
-                        [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
-                        $script:TickerMiniLastOverlayReassert=(Get-Date).ToString('o')
-                        Log 'mini ticker overlay quiet-period reassert'
-                    }
-                }catch{Log ('mini ticker overlay quiet reassert failed: '+$_.Exception.Message)}
-            })
-        }
-
-        $script:TickerMiniOverlayReassertTimer.Stop()
-        $script:TickerMiniOverlayReassertTimer.Start()
-    }catch{
-        $script:TickerMiniLastError=('overlay reassert: '+$_.Exception.Message)
-        Log ('mini ticker overlay reassert failed: '+$_.Exception.ToString())
-    }
-}
-
 function Update-TickerAutoDockState([bool]$FromPointer=$false,[bool]$Persist=$true) {
     try{
         if($null -eq $script:TickerMiniForm -or $script:TickerMiniForm.IsDisposed){return}
@@ -7291,17 +7178,6 @@ function Ensure-TickerMiniWindow {
         try{Schedule-TickerMiniTaskbarRefresh 'window-shell-geometry-event'}catch{}
     })
 
-    $f.add_OverlayShellActivity({
-        try{
-            if([string]$script:S.TrayTickerMode -eq 'Overlay' -and $script:TickerMiniState -eq 'Overlay'){
-                $script:TickerMiniOverlayShellEventCount++
-                $script:TickerMiniLastOverlayShellEvent=(Get-Date).ToString('o')
-                Log ('mini ticker overlay shell event count='+$script:TickerMiniOverlayShellEventCount)
-                Invoke-TickerMiniOverlayReassert 'overlay-shell-event'
-            }
-        }catch{Log ('mini ticker overlay shell event failed: '+$_.Exception.Message)}
-    })
-
     $f.Add_FormClosing({
         param($sender,$e)
         try{
@@ -7413,14 +7289,6 @@ function Show-TickerMiniWindow([string]$Reason='tray-main-hidden') {
         $script:TickerMiniForm.PerformLayout()
         Apply-MiniTickerVisuals
         if($script:TickerMiniForm.TopMost){[NonoNative]::KeepTopMostNoActivate($script:TickerMiniForm)}
-        if($script:TickerMiniState -eq 'Overlay'){
-            if(-not $script:TickerMiniForm.StartOverlayShellWatch()){
-                $script:TickerMiniLastError='overlay shell watch start failed'
-                Log 'mini ticker overlay shell watch start failed'
-            }
-        }else{
-            $script:TickerMiniForm.StopOverlayShellWatch()
-        }
         Start-MiniTickerAnimation
         Log ('mini ticker shown state='+$script:TickerMiniState+' reason='+$Reason)
     }catch{
@@ -7435,9 +7303,8 @@ function Hide-TickerMiniWindow([string]$Reason='unspecified') {
     try{[void](Capture-TickerPlaybackState $script:TickerMiniBrowser)}catch{}
     try{Save-TickerMiniGeometry}catch{}
     Set-TickerMiniState 'Hidden' $Reason
-    try{if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){$script:TickerMiniForm.StopOverlayShellWatch()}}catch{}
     try{if($null -ne $script:TickerMiniShellRefreshTimer){$script:TickerMiniShellRefreshTimer.Stop()}}catch{}
-    try{if($null -ne $script:TickerMiniOverlayReassertTimer){$script:TickerMiniOverlayReassertTimer.Stop()}}catch{}
+    try{if($null -ne $script:TickerMiniZRepairTimer){$script:TickerMiniZRepairTimer.Stop()}}catch{}
     try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
     Stop-MiniTickerAnimation
     try{
@@ -8506,6 +8373,51 @@ $MenuExit.Add_Click({ Exit-NonoWidget })
 try { Save-Settings } catch {}
 Initialize-WebView2Bridge $false
 Update-Connection
+
+# v1.4.19: restore the proven v1.2.8 anti-flicker strategy for Overlay.
+# Do not react to Shell events. Probe actual center visibility once per second;
+# only after a 250ms delayed second check repair Z-order once, with a 750ms cooldown.
+$script:TickerMiniZRepairTimer=New-Object System.Windows.Forms.Timer
+$script:TickerMiniZRepairTimer.Interval=250
+$script:TickerMiniZRepairTimer.Add_Tick({
+    $script:TickerMiniZRepairTimer.Stop()
+    try{
+        if([string]$script:S.TrayTickerMode -eq 'Overlay' -and
+           $script:TickerMiniState -eq 'Overlay' -and
+           (Test-TickerMiniShown) -and
+           -not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
+            [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
+            $script:TickerMiniLastZRepairAt=Get-Date
+            $script:TickerMiniZRepairCount++
+            Log ('mini ticker overlay repaired after delayed real-occlusion check count='+$script:TickerMiniZRepairCount)
+        }
+    }catch{}
+})
+
+$script:TickerMiniOcclusionTimer=New-Object System.Windows.Forms.Timer
+$script:TickerMiniOcclusionTimer.Interval=1000
+$script:TickerMiniOcclusionTimer.Add_Tick({
+    try{
+        $active=([string]$script:S.TrayTickerMode -eq 'Overlay' -and
+                 $script:TickerMiniState -eq 'Overlay' -and
+                 (Test-TickerMiniShown))
+        if(-not $active){
+            if($script:TickerMiniZRepairTimer.Enabled){$script:TickerMiniZRepairTimer.Stop()}
+            return
+        }
+
+        if([NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
+            if($script:TickerMiniZRepairTimer.Enabled){$script:TickerMiniZRepairTimer.Stop()}
+            return
+        }
+
+        $since=((Get-Date)-$script:TickerMiniLastZRepairAt).TotalMilliseconds
+        if($since -ge 750 -and -not $script:TickerMiniZRepairTimer.Enabled){
+            $script:TickerMiniZRepairTimer.Start()
+        }
+    }catch{}
+})
+$script:TickerMiniOcclusionTimer.Start()
 
 $Timer=New-Object System.Windows.Forms.Timer
 $script:MainTimer=$Timer
