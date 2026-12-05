@@ -1,4 +1,15 @@
-노노 위젯 v1.3.1 — 상태판/후보관리/자동업데이트 기반
+노노 위젯 v1.4.13 — 플로팅 전광판 안정성 전면 재설계
+
+v1.4.13 주요 변경
+- 플로팅 전광판을 작업표시줄 자식 창이 아닌 독립 NoActivate top-level 창으로 교체
+- Hidden/Floating/Docked/Moving/Resizing/Error 단일 상태 머신 적용
+- SetParent, WS_CHILD, layered host, 750ms health guard, 반복 Z-order 복구 제거
+- 작업표시줄 주변 자동 정렬과 자유 이동/크기 조절, 위치·크기 저장 유지
+- 메인 ↔ 트레이 반복 전환 lifecycle 통합
+- 이동·크기 조절 중 현재 전광판 재생 위치 유지
+- 새 진단 항목에 상태, 표시 사유, geometry 이벤트, 오류·복구 횟수 추가
+
+기존 상태판/후보관리/자동업데이트 기능
 
 주요 변경
 1) 개인 상태판 숨김
