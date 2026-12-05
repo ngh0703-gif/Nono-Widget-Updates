@@ -104,15 +104,16 @@ class TickerContractTests(unittest.TestCase):
         self.assertRegex(SOURCE, r"default\s*\{\s*return \[pscustomobject\]@\{PxPerSec=20\.0")
         self.assertNotIn("PxPerSec=35.0", SOURCE)
 
-    def test_taskbar_docking_is_visual_pseudo_dock_without_shell_parenting(self):
+    def test_taskbar_docking_stays_top_level_but_uses_shell_owner(self):
         self.assertIn("TrayTickerMode = 'AutoDock'", SOURCE)
         self.assertIn("function Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
         self.assertIn("$dock=$task.Contains($cur)", SOURCE)
         self.assertIn("($Task.Height-$h)/2.0", SOURCE)
         self.assertIn("($Task.Width-$w)/2.0", SOURCE)
-        self.assertNotIn("SetTaskbarOwner", SOURCE)
-        self.assertNotIn("AttachToTaskbar", SOURCE)
+        self.assertIn("SetTaskbarOwner", SOURCE)
+        self.assertIn("IsOwnedByTaskbar", SOURCE)
+        self.assertIn("GWLP_HWNDPARENT", SOURCE)
         self.assertNotIn("SetParent(", SOURCE)
 
 
