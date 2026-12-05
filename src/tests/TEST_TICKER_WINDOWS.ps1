@@ -68,6 +68,13 @@ if([double]$sv.PxPerSec -ne 28.0){throw "Fast speed expected 28 px/s, got $($sv.
 # Main and mini must load the exact same HTML generator. A second native
 # timer/bitmap renderer is forbidden because it caused the 20x speed split.
 $sourceText=[IO.File]::ReadAllText($source)
+$csMatch=[regex]::Match($sourceText,'\$NonoCs\s*=\s*@"\r?\n(?<cs>[\s\S]*?)\r?\n"@')
+if(-not $csMatch.Success){throw 'Embedded Nono window C# source missing'}
+Add-Type -TypeDefinition $csMatch.Groups['cs'].Value -ReferencedAssemblies @('System.Windows.Forms','System.Drawing')
+$tickerFormProbe=New-Object NonoTickerForm
+try{
+  if($tickerFormProbe.GetType().Name -ne 'NonoTickerForm'){throw 'NonoTickerForm compile/construct probe failed'}
+}finally{$tickerFormProbe.Dispose()}
 if($sourceText -notmatch '\$TickerBrowser\.DocumentText\s*=\s*Get-TickerHtml'){throw 'Main ticker does not use shared HTML engine'}
 if($sourceText -notmatch '\$miniHtml\s*=\s*Get-TickerHtml\s+\$current\s+\$next\s+\$true'){throw 'Mini ticker does not use shared HTML engine'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.DocumentText\s*=\s*\$miniHtml'){throw 'Mini ticker does not bind shared HTML document'}
