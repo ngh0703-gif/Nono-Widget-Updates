@@ -58,6 +58,8 @@ public class NonoTickerForm : NonoResponsiveForm
 {
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WM_MOUSEACTIVATE = 0x0021;
+    private const int MA_NOACTIVATE = 3;
 
     protected override bool ShowWithoutActivation
     {
@@ -72,6 +74,16 @@ public class NonoTickerForm : NonoResponsiveForm
             cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             return cp;
         }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_MOUSEACTIVATE)
+        {
+            m.Result = (IntPtr)MA_NOACTIVATE;
+            return;
+        }
+        base.WndProc(ref m);
     }
 }
 
@@ -475,8 +487,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.3.4'
-$script:AppVersion='1.3.4'
+Trace 'START 1.3.5'
+$script:AppVersion='1.3.5'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -663,6 +675,7 @@ $script:TickerMiniBrowser = $null
 $script:TickerMiniDrag = $null
 $script:TickerMiniActive = $false
 $script:TickerMiniMoving = $false
+$script:TickerLastHistoryOpenAt = [datetime]::MinValue
 $script:TickerMiniResize = $null
 $script:LastAcceptedAt = [datetime]::MinValue
 $script:LastBriefingSavedAt = [datetime]::MinValue
@@ -4374,8 +4387,18 @@ $windowAnchorCss
   }
   function setNode(node,idx){
     var it=items[idx];
-    var href=it.p?('https://nono.local/history?file='+it.p):'#';
-    node.innerHTML='<a href="'+href+'">'+(it.h||'')+'</a>';
+    node.innerHTML='<a data-path="'+(it.p||'')+'">'+(it.h||'')+'</a>';
+    var link=node.querySelector('a');
+    if(link){
+      link.onclick=function(e){
+        try{
+          if(e&&e.preventDefault)e.preventDefault();
+          var p=this.getAttribute('data-path')||'';
+          if(p)document.title='NONO_OPEN:'+p+':'+Date.now();
+        }catch(ex){}
+        return false;
+      };
+    }
     node.setAttribute('data-index',String(idx));
   }
   function animateValue(duration,draw,done){var elapsed=0,last=null;function f(ts){if(last===null)last=ts;var dt=ts-last;last=ts;if(!paused)elapsed+=dt;var p=Math.min(1,elapsed/duration);draw(p);if(p<1)requestAnimationFrame(f);else if(done)done();}requestAnimationFrame(f);}
@@ -4465,6 +4488,7 @@ function Initialize-TickerWebBrowser([System.Windows.Forms.WebBrowser]$Browser) 
     $Browser.IsWebBrowserContextMenuEnabled=$false
     $Browser.WebBrowserShortcutsEnabled=$false
     $Browser.AllowWebBrowserDrop=$false
+    $Browser.TabStop=$false
     $Browser.Add_Navigating({
         param($sender,$e)
         try {
@@ -4487,6 +4511,17 @@ function Initialize-TickerWebBrowser([System.Windows.Forms.WebBrowser]$Browser) 
         param($sender,$e)
         try{
             $title=[string]$sender.DocumentTitle
+            if($title -match '^NONO_OPEN:(.+):\d+$'){
+                $now=Get-Date
+                if((($now-$script:TickerLastHistoryOpenAt).TotalMilliseconds) -ge 450){
+                    $script:TickerLastHistoryOpenAt=$now
+                    try{
+                        $path=[uri]::UnescapeDataString([string]$Matches[1])
+                        Open-TickerHistory $path
+                    }catch{}
+                }
+                return
+            }
             if($sender -eq $script:TickerMiniBrowser -and $title -match '^NONO_WINDOW:MOVE:'){
                 [NonoNative]::BeginMove($script:TickerMiniForm)
                 Update-TickerAutoDockState $true $true
@@ -5922,7 +5957,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.3.4 진단
+노노 위젯 v1.3.5 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -7835,21 +7870,25 @@ function Show-Settings {
     $oldTrayTickerTaskbarAlign=[string]$script:S.TrayTickerTaskbarAlign
     $oldTrayTickerRightMargin=[int]$script:S.TrayTickerRightMargin
 
-    $settingsRoot=New-Object System.Windows.Forms.TableLayoutPanel
+    $settingsRoot=New-Object System.Windows.Forms.Panel
     $settingsRoot.Dock=[System.Windows.Forms.DockStyle]::Fill
     $settingsRoot.Margin=0
     $settingsRoot.Padding=0
-    $settingsRoot.ColumnCount=1
-    $settingsRoot.RowCount=2
-    [void]$settingsRoot.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
-    [void]$settingsRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
-    [void]$settingsRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,58)))
     $dlg.Controls.Add($settingsRoot)
+
+    $settingsFooter=New-Object System.Windows.Forms.Panel
+    $settingsFooter.Dock=[System.Windows.Forms.DockStyle]::Bottom
+    $settingsFooter.Height=64
+    $settingsFooter.Margin=0
+    $settingsFooter.Padding=0
 
     $settingsScroll=New-Object System.Windows.Forms.Panel
     $settingsScroll.Dock=[System.Windows.Forms.DockStyle]::Fill
     $settingsScroll.AutoScroll=$true
-    $settingsRoot.Controls.Add($settingsScroll,0,0)
+
+    $settingsRoot.Controls.Add($settingsScroll)
+    $settingsRoot.Controls.Add($settingsFooter)
+    $settingsFooter.BringToFront()
 
     $table=New-Object System.Windows.Forms.TableLayoutPanel
     $table.Dock=[System.Windows.Forms.DockStyle]::Top
@@ -8477,7 +8516,7 @@ function Show-Settings {
     $Apply=New-Object System.Windows.Forms.Button
     $Apply.Text='적용'; $Apply.Width=88; $Apply.Height=34; $Apply.Anchor=[System.Windows.Forms.AnchorStyles]::None
     $Buttons.Controls.Add($LeftActions,0,0); $Buttons.Controls.Add($Cancel,1,0); $Buttons.Controls.Add($Apply,2,0)
-    $settingsRoot.Controls.Add($Buttons,0,1)
+    $settingsFooter.Controls.Add($Buttons)
 
     $RecoveryCount.Enabled=[bool]$RecoveryCheck.Checked
     $RecoveryCheck.Add_CheckedChanged({$RecoveryCount.Enabled=[bool]$RecoveryCheck.Checked})
@@ -8656,12 +8695,18 @@ function Show-Settings {
             $scr=[System.Windows.Forms.Screen]::FromControl($dlg)
             if($null -eq $scr){$scr=[System.Windows.Forms.Screen]::PrimaryScreen}
             $wa=[System.Drawing.Rectangle]$scr.WorkingArea
-            $w=[int][Math]::Min([int]$dlg.Width,([int]$wa.Width-12))
-            $h=[int][Math]::Min([int]$dlg.Height,([int]$wa.Height-12))
-            if($w -lt 680){$w=[int]$wa.Width}
-            if($h -lt 520){$h=[int]$wa.Height}
+            $edge=16
+            $maxW=[int][Math]::Max(640,([int]$wa.Width-($edge*2)))
+            $maxH=[int][Math]::Max(480,([int]$wa.Height-($edge*2)))
+            $w=[int][Math]::Min([int]$dlg.Width,$maxW)
+            $h=[int][Math]::Min([int]$dlg.Height,$maxH)
             $p=Get-NonoCenteredPoint $wa $w $h
-            $dlg.SetBounds([int]$p.X,[int]$p.Y,$w,$h)
+            $x=[int][Math]::Max(([int]$wa.Left+$edge),[int]$p.X)
+            $y=[int][Math]::Max(([int]$wa.Top+$edge),[int]$p.Y)
+            if(($x+$w) -gt ([int]$wa.Right-$edge)){$x=[int]$wa.Right-$edge-$w}
+            if(($y+$h) -gt ([int]$wa.Bottom-$edge)){$y=[int]$wa.Bottom-$edge-$h}
+            $dlg.SetBounds($x,$y,$w,$h)
+            $settingsFooter.BringToFront()
         }catch{}
     })
     $dlg.Add_FormClosed({ $script:HistoryRecoveryStatusLabel=$null })

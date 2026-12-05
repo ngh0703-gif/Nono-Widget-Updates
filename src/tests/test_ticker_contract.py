@@ -350,7 +350,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.3.4'", SOURCE)
+        self.assertIn("Trace 'START 1.3.5'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -405,6 +405,23 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("Set-HistoryTickerWholeExcluded", SOURCE)
         self.assertIn("$grid.EndEdit()", SOURCE)
 
+    def test_settings_footer_is_hard_docked_and_screen_safe(self):
+        self.assertIn("$settingsFooter=New-Object System.Windows.Forms.Panel", SOURCE)
+        self.assertIn("$settingsFooter.Dock=[System.Windows.Forms.DockStyle]::Bottom", SOURCE)
+        self.assertIn("$settingsFooter.Height=64", SOURCE)
+        self.assertIn("$settingsFooter.Controls.Add($Buttons)", SOURCE)
+        self.assertIn("$settingsFooter.BringToFront()", SOURCE)
+        self.assertIn("$edge=16", SOURCE)
+        self.assertNotIn("$settingsRoot.Controls.Add($Buttons,0,1)", SOURCE)
+
+    def test_floating_ticker_clicks_do_not_activate_or_navigate(self):
+        self.assertIn("WM_MOUSEACTIVATE", SOURCE)
+        self.assertIn("MA_NOACTIVATE", SOURCE)
+        self.assertIn("$Browser.TabStop=$false", SOURCE)
+        self.assertIn("NONO_OPEN:", SOURCE)
+        self.assertIn("$script:TickerLastHistoryOpenAt", SOURCE)
+        self.assertNotIn("https://nono.local/history?file=", SOURCE)
+
     def test_settings_geometry_is_strongly_typed_and_safe(self):
         self.assertIn("function Get-NonoCenteredPoint", SOURCE)
         self.assertIn("function Invoke-ShowSettingsSafe", SOURCE)
@@ -450,7 +467,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.3.4'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.3.5'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)
