@@ -154,6 +154,10 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("Start-MiniTickerAnimation", resize.group("body"))
         self.assertIn("Update-TickerAutoDockState", resize.group("body"))
 
+    def test_history_current_answer_button_has_room_for_single_line(self):
+        self.assertIn("ColumnStyle([System.Windows.Forms.SizeType]::Absolute,120)", SOURCE)
+        self.assertIn("$mainWhole.Text=if($mainExcluded){if($manual){'현재 답변 표시'}else{'상태판 표시'}}elseif($manual){'현재 답변 숨김'}else{'상태판 숨김'}", SOURCE)
+
     def test_history_board_remembers_position_and_uses_themed_scrollbar(self):
         for token in ("HistoryBoardX", "HistoryBoardY", "FormStartPosition]::Manual", "-ms-autohiding-scrollbar", "scrollbar-face-color"):
             self.assertIn(token, SOURCE)
@@ -320,7 +324,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.2.5'", SOURCE)
+        self.assertIn("Trace 'START 1.2.6'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -393,7 +397,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.2.5'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.2.6'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)
