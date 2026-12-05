@@ -175,11 +175,18 @@ public static class NonoNative
         return (GetWindowLong(form.Handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     }
 
+    private static bool IsVisibleWindowClass(string className)
+    {
+        IntPtr hwnd = FindWindow(className, null);
+        return hwnd != IntPtr.Zero && IsWindowVisible(hwnd);
+    }
+
     public static bool IsTaskbarOverflowOpen()
     {
-        return FindWindow("NotifyIconOverflowWindow", null) != IntPtr.Zero ||
-               FindWindow("TopLevelWindowForOverflowXamlIsland", null) != IntPtr.Zero ||
-               FindWindow("XamlExplorerHostIslandWindow", null) != IntPtr.Zero;
+        // Windows 11 can keep XAML host HWNDs alive after the overflow closes.
+        // Only a genuinely visible overflow window may pause ticker recovery.
+        return IsVisibleWindowClass("NotifyIconOverflowWindow") ||
+               IsVisibleWindowClass("TopLevelWindowForOverflowXamlIsland");
     }
 
     public static Rectangle GetTaskbarRect()
@@ -284,8 +291,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.2'
-$script:AppVersion='1.4.2'
+Trace 'START 1.4.3'
+$script:AppVersion='1.4.3'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -6873,6 +6880,16 @@ function Ensure-TickerMiniWindow {
         }catch{}
     })
 
+    $f.Add_FormClosing({
+        param($sender,$e)
+        try{
+            if($script:TickerMiniActive -and -not $script:ReallyExit){
+                $e.Cancel=$true
+                Log 'mini ticker unexpected close blocked while active'
+            }
+        }catch{}
+    })
+
     $f.Add_VisibleChanged({
         try{
             if($script:TickerMiniActive -and -not $f.Visible){
@@ -6989,12 +7006,59 @@ function Start-TickerMiniHealthGuard {
     $timer.Add_Tick({
         try{
             if(-not $script:TickerMiniActive){return}
+
             $f=$script:TickerMiniForm
-            if($null -eq $f -or $f.IsDisposed){return}
+            $needsRecreate=($null -eq $f)
+            if(-not $needsRecreate){
+                try{
+                    $needsRecreate=($f.IsDisposed -or -not $f.IsHandleCreated)
+                }catch{
+                    $needsRecreate=$true
+                }
+            }
+
+            if($needsRecreate){
+                try{
+                    if($null -ne $script:TickerMiniStartupTimer){
+                        $script:TickerMiniStartupTimer.Stop()
+                        $script:TickerMiniStartupTimer.Dispose()
+                        $script:TickerMiniStartupTimer=$null
+                    }
+                }catch{}
+                try{
+                    if($null -ne $f -and -not $f.IsDisposed){$f.Dispose()}
+                }catch{}
+
+                $script:TickerMiniForm=$null
+                $script:TickerMiniBrowser=$null
+                $script:TickerMiniStage=$null
+                $script:TickerMiniDrag=$null
+                $script:TickerMiniResize=$null
+
+                Ensure-TickerMiniWindow
+                Position-TickerMiniWindow
+                $f=$script:TickerMiniForm
+                if($null -eq $f -or $f.IsDisposed){throw 'mini ticker recreation returned no live form'}
+
+                $f.TopMost=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
+                $f.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+                $f.Show()
+                $f.PerformLayout()
+                Apply-MiniTickerVisuals
+                if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
+                Start-MiniTickerAnimation
+
+                $script:TickerMiniHealthRecoveries++
+                $script:TickerMiniHealthLastReason='form-recreated'
+                Log 'mini ticker health recovered: form-recreated'
+                return
+            }
 
             $overflow=[NonoNative]::IsTaskbarOverflowOpen()
             if($overflow){
                 $script:TickerMiniOverflowWasOpen=$true
+                # Do not fight the live overflow popup. Once it actually becomes
+                # hidden, the next tick reasserts the independent ticker.
                 return
             }
 
