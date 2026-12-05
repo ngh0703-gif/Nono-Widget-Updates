@@ -1,4 +1,4 @@
-﻿Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName Microsoft.VisualBasic
 
@@ -124,6 +124,9 @@ public static class NonoNative
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(
         IntPtr hWnd, IntPtr hWndInsertAfter,
@@ -169,71 +172,6 @@ public static class NonoNative
         return Rectangle.Empty;
     }
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr GetParent(IntPtr hWnd);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool ScreenToClient(IntPtr hWnd, ref Point lpPoint);
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
-    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
-    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
-    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
-    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-    private static IntPtr GetWindowLongPtrCompat(IntPtr hWnd, int nIndex)
-    {
-        return IntPtr.Size == 8 ? GetWindowLongPtr64(hWnd, nIndex) : (IntPtr)GetWindowLong32(hWnd, nIndex);
-    }
-
-    private static void SetWindowLongPtrCompat(IntPtr hWnd, int nIndex, IntPtr value)
-    {
-        if (IntPtr.Size == 8) SetWindowLongPtr64(hWnd, nIndex, value);
-        else SetWindowLong32(hWnd, nIndex, value.ToInt32());
-    }
-
-    private const int GWL_STYLE = -16;
-    private const int GWLP_HWNDPARENT = -8;
-    private const long WS_POPUP = 0x80000000L;
-    private const long WS_CHILD = 0x40000000L;
-    private const long WS_CLIPSIBLINGS = 0x04000000L;
-    private const long WS_CLIPCHILDREN = 0x02000000L;
-    private static readonly IntPtr HWND_TOP = IntPtr.Zero;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr WindowFromPoint(POINT Point);
-
-    [DllImport("user32.dll")]
-    private static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
-
-    public static bool IsFormVisibleAtCenter(Form form)
-    {
-        if (form == null || form.IsDisposed || !form.IsHandleCreated || !form.Visible) return false;
-        Rectangle r = form.RectangleToScreen(form.ClientRectangle);
-        if (r.Width <= 0 || r.Height <= 0) return false;
-        POINT p = new POINT();
-        p.X = r.Left + Math.Max(1, r.Width / 2);
-        p.Y = r.Top + Math.Max(1, r.Height / 2);
-        IntPtr hit = WindowFromPoint(p);
-        if (hit == IntPtr.Zero) return false;
-        return hit == form.Handle || IsChild(form.Handle, hit);
-    }
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate void WinEventDelegate(
@@ -325,35 +263,6 @@ public static class NonoNative
         TaskbarWinEventCallback = null;
     }
 
-    public static bool IsTaskbarChild(Form form)
-    {
-        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
-        IntPtr tray = FindWindow("Shell_TrayWnd", null);
-        return tray != IntPtr.Zero && GetParent(form.Handle) == tray;
-    }
-
-    public static bool SetTaskbarOwner(Form form)
-    {
-        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
-        IntPtr tray = FindWindow("Shell_TrayWnd", null);
-        if (tray == IntPtr.Zero) return false;
-        SetWindowLongPtrCompat(form.Handle, GWLP_HWNDPARENT, tray);
-        return GetWindowLongPtrCompat(form.Handle, GWLP_HWNDPARENT) == tray;
-    }
-
-    public static void ClearWindowOwner(Form form)
-    {
-        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
-        SetWindowLongPtrCompat(form.Handle, GWLP_HWNDPARENT, IntPtr.Zero);
-    }
-
-    public static bool IsTaskbarOwned(Form form)
-    {
-        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
-        IntPtr tray = FindWindow("Shell_TrayWnd", null);
-        return tray != IntPtr.Zero &&
-            GetWindowLongPtrCompat(form.Handle, GWLP_HWNDPARENT) == tray;
-    }
 
     public static Rectangle GetFormScreenRect(Form form)
     {
@@ -363,45 +272,6 @@ public static class NonoNative
         return Rectangle.Empty;
     }
 
-    public static bool AttachToTaskbar(Form form, int screenX, int screenY, int width, int height)
-    {
-        if (form == null || form.IsDisposed) return false;
-        IntPtr child = form.Handle;
-        IntPtr tray = FindWindow("Shell_TrayWnd", null);
-        if (tray == IntPtr.Zero) return false;
-
-        if (GetParent(child) != tray) SetParent(child, tray);
-        long style = GetWindowLongPtrCompat(child, GWL_STYLE).ToInt64();
-        style &= ~WS_POPUP;
-        style |= WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
-        SetWindowLongPtrCompat(child, GWL_STYLE, new IntPtr(style));
-
-        Point p = new Point(screenX, screenY);
-        ScreenToClient(tray, ref p);
-        SetWindowPos(child, HWND_TOP, p.X, p.Y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        return true;
-    }
-
-    public static void RaiseTaskbarChild(Form form)
-    {
-        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
-        SetWindowPos(
-            form.Handle, HWND_TOP,
-            0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
-
-    public static void DetachFromTaskbar(Form form, int screenX, int screenY, int width, int height)
-    {
-        if (form == null || form.IsDisposed) return;
-        IntPtr child = form.Handle;
-        if (GetParent(child) != IntPtr.Zero) SetParent(child, IntPtr.Zero);
-        long style = GetWindowLongPtrCompat(child, GWL_STYLE).ToInt64();
-        style &= ~WS_CHILD;
-        style |= WS_POPUP;
-        SetWindowLongPtrCompat(child, GWL_STYLE, new IntPtr(style));
-        SetWindowPos(child, HWND_TOP, screenX, screenY, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
 
     public static void SetRichTextMargins(RichTextBox box, int left, int right)
     {
@@ -431,17 +301,14 @@ $NonoRefs = @(
 ) | Select-Object -Unique
 
 Add-Type -TypeDefinition $NonoCs -Language CSharp -ReferencedAssemblies $NonoRefs
-
+try { [void][NonoNative]::SetCurrentProcessExplicitAppUserModelID('Nono.Widget') } catch {}
 
 $ErrorActionPreference = 'Stop'
 
 $AppDir = Join-Path $env:LOCALAPPDATA 'NonoWidget'
-$StatusPath = Join-Path $AppDir 'status.json'
-$ConnectionPath = Join-Path $AppDir 'connection.json'
 $SettingsPath = Join-Path $AppDir 'settings.json'
 $LogPath = Join-Path $AppDir 'widget.log'
 $ShowFlagPath = Join-Path $AppDir 'show.flag'
-$ToastAppId = 'Nono.Widget'
 $StartupTrace = Join-Path $AppDir 'widget_startup_trace.log'
 $WebView2Dir = Join-Path $AppDir 'WebView2'
 $WebView2ProfileDir = Join-Path $AppDir 'WebView2Profile'
@@ -452,14 +319,7 @@ $WebViewLoginProfileDir = Join-Path $AppDir 'WebView2LoginProfile'
 $WebViewLoginApplyFlag = Join-Path $AppDir 'webview2_login_apply.flag'
 $WebViewLoginBackupDir = Join-Path $AppDir 'WebView2Profile_before_v0310_login'
 $HistoryDir = Join-Path $AppDir 'history'
-$ProfilesDir = Join-Path $AppDir 'profiles'
-$BackupsDir = Join-Path $AppDir 'backups'
-$BrowserBridgeProfileDir = Join-Path $AppDir 'BrowserBridgeProfile'
-$BrowserBridgeReadyPath = Join-Path $AppDir 'browser_bridge_ready.flag'
-$BrowserCloneReadyPath = Join-Path $AppDir 'browser_bridge_clone_v037.flag'
-$BrowserProfileNamePath = Join-Path $AppDir 'browser_bridge_profile_name.txt'
-$BrowserDebugPort = 27184
-New-Item -ItemType Directory -Path $AppDir,$HistoryDir,$ProfilesDir,$BackupsDir -Force | Out-Null
+New-Item -ItemType Directory -Path $AppDir,$HistoryDir -Force | Out-Null
 
 # Single instance. A second launch only asks the first instance to show itself,
 # then exits immediately.
@@ -487,8 +347,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.3.5'
-$script:AppVersion='1.3.5'
+Trace 'START 1.3.6'
+$script:AppVersion='1.3.6'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -504,7 +364,6 @@ function Default-Settings {
         AccentColor = 'Theme'
         FontName = 'Malgun Gothic'
         FontSize = 10
-        NativeToastEnabled = $false
         DetailPopupEnabled = $true
         DetailAutoCloseSeconds = 12
         DetailCloseEffect = 'Fade'
@@ -518,7 +377,6 @@ function Default-Settings {
         SymbolCompatibilityEnabled = $false
         KeywordFilterEnabled = $true
         AlertKeywords = '브리핑'
-        BrowserBridgeEnabled = $false
         HistoryEnabled = $true
         TickerEnabled = $true
         TickerPosition = 'Top'
@@ -533,7 +391,6 @@ function Default-Settings {
         TickerHoldSeconds = 4
         TickerOrderMode = 'Sequential'
         TickerPauseOnHover = $true
-        HistoryRecoveryEnabled = $true
         HistoryRecoveryCount = 10
         TrayTickerEnabled = $true
         TrayTickerMode = 'AutoDock'
@@ -562,7 +419,7 @@ function Load-Settings {
     if (Test-Path $SettingsPath) {
         try {
             $r = Get-Content $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','NativeToastEnabled','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','BrowserBridgeEnabled','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryEnabled','HistoryRecoveryCount','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
+            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryCount','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
                 if ($null -ne $r.$n) { $o.$n = $r.$n }
             }
         } catch { Log ("settings load failed: " + $_.Exception.Message) }
@@ -594,10 +451,6 @@ try{
         $script:S.UpdateManifestUrl=$script:CanonicalUpdateManifestUrl
     }
 }catch{}
-# v0.3.17: legacy Chrome bridge is retired. Authentication is performed once
-# in a dedicated WebView2 login helper that shares WebView2Profile.
-$script:S.BrowserBridgeEnabled=$false
-$script:LastStatusStamp = [datetime]::MinValue
 $script:Unread = $false
 $script:ReallyExit = $false
 $script:StartupComplete = $false
@@ -606,9 +459,11 @@ $script:LastMessageKey = ''
 $script:SeenMessageKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 $script:SeenMessageOrder = New-Object 'System.Collections.Generic.Queue[string]'
 $script:WebViewReadBusy = $false
-$script:WebViewWatchdogTick = 0
 $script:WebViewWatchdogFailures = 0
 $script:WebViewLastObserverAt = [datetime]::MinValue
+$script:WebViewObserverHeartbeatAt = [datetime]::MinValue
+$script:LastWebViewWatchdogAt = [datetime]::MinValue
+$script:LastConnectionUiState = ''
 $script:TrayHintShown = $false
 $script:ActiveDetailPopup = $null
 $script:ActiveDetailTimer = $null
@@ -628,16 +483,9 @@ $script:WebViewObserverInstalled = $false
 $script:WebViewObserverInstallTimer = $null
 $script:WebViewBaselineTimer = $null
 $script:WebViewBaselineAttempts = 0
-$script:BrowserBridgeStarted = $false
-$script:BrowserBridgeConnected = $false
-$script:BrowserBridgeBaselineReady = $false
-$script:BrowserBridgePollBusy = $false
-$script:BrowserBridgeLastStart = [datetime]::MinValue
-$script:CdpTypeReady = $false
-$script:CdpSeq = 0
-$script:BrowserBridgeTick = 0
 $script:ExitInProgress = $false
 $script:MainTimer = $null
+$script:SettingsSaveTimer = $null
 $script:TickerTimer = $null
 $script:TickerItems = @()
 $script:TickerIndex = 0
@@ -646,13 +494,14 @@ $script:TickerLastRefresh = [datetime]::MinValue
 $script:TickerCurrentHistoryPath = ''
 $script:TickerCurrentItem = $null
 $script:TickerPendingNextIndex = 0
+$script:TickerPlaybackStateJson = ''
+$script:TickerPlaybackCapturedAt = [datetime]::MinValue
 $script:TickerMiniStartupTimer = $null
 $script:MainTickerRenderTimer = $null
 $script:TickerMiniStage = $null
 $script:HistoryOpenTimer = $null
 $script:HistoryOpenPendingPath = ''
 $script:HistoryBoardBusy = $false
-$script:NonoServerProcess = $null
 $script:LoginHelperProcess = $null
 $script:LoginHelperFailureNotified = $false
 $script:LoginProfileApplyInProgress = $false
@@ -933,506 +782,6 @@ function Check-LoginHelperFailure {
 }
 
 
-function Ensure-CdpType {
-    if($script:CdpTypeReady){ return $true }
-    try {
-        $cs=@"
-using System;
-using System.IO;
-using System.Net.WebSockets;
-using System.Text;
-using System.Threading;
-
-public static class NonoCdpClient
-{
-    public static string Request(string wsUrl, string payload, int expectedId, int timeoutMs)
-    {
-        ClientWebSocket ws = null;
-        CancellationTokenSource cts = null;
-        try
-        {
-            cts = new CancellationTokenSource(timeoutMs);
-            ws = new ClientWebSocket();
-            ws.ConnectAsync(new Uri(wsUrl), cts.Token).GetAwaiter().GetResult();
-
-            byte[] send = Encoding.UTF8.GetBytes(payload);
-            ws.SendAsync(new ArraySegment<byte>(send), WebSocketMessageType.Text, true, cts.Token)
-              .GetAwaiter().GetResult();
-
-            byte[] buffer = new byte[16384];
-            while (true)
-            {
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    WebSocketReceiveResult rr;
-                    do
-                    {
-                        rr = ws.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token)
-                          .GetAwaiter().GetResult();
-                        if (rr.MessageType == WebSocketMessageType.Close)
-                            throw new Exception("Chrome DevTools WebSocket closed");
-                        ms.Write(buffer, 0, rr.Count);
-                    }
-                    while (!rr.EndOfMessage);
-
-                    string msg = Encoding.UTF8.GetString(ms.ToArray());
-                    if (msg.IndexOf("\"id\":" + expectedId, StringComparison.Ordinal) >= 0 ||
-                        msg.IndexOf("\"id\": " + expectedId, StringComparison.Ordinal) >= 0)
-                        return msg;
-                }
-            }
-        }
-        finally
-        {
-            if (ws != null) ws.Dispose();
-            if (cts != null) cts.Dispose();
-        }
-    }
-}
-"@
-        Add-Type -TypeDefinition $cs -Language CSharp
-        $script:CdpTypeReady=$true
-        Log 'Chrome CDP helper compiled'
-        return $true
-    } catch {
-        Log ("Chrome CDP helper compile failed: " + $_.Exception.ToString())
-        return $false
-    }
-}
-
-function Get-BrowserBridgeExecutable {
-    $candidates=@(
-        [pscustomobject]@{
-            Exe=(Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe')
-            UserData=(Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data')
-            Kind='Chrome'
-        },
-        [pscustomobject]@{
-            Exe=(Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe')
-            UserData=(Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data')
-            Kind='Chrome'
-        },
-        [pscustomobject]@{
-            Exe=(Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe')
-            UserData=(Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data')
-            Kind='Chrome'
-        },
-        [pscustomobject]@{
-            Exe=(Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe')
-            UserData=(Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data')
-            Kind='Edge'
-        },
-        [pscustomobject]@{
-            Exe=(Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe')
-            UserData=(Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data')
-            Kind='Edge'
-        }
-    )
-    foreach($c in $candidates){
-        try {
-            if((Test-Path $c.Exe) -and (Test-Path $c.UserData)){ return $c }
-        } catch {}
-    }
-    return $null
-}
-
-function Get-BrowserSourceProfile {
-    $b=Get-BrowserBridgeExecutable
-    if($null -eq $b){ return $null }
-
-    $profile='Default'
-    try {
-        $ls=Join-Path $b.UserData 'Local State'
-        if(Test-Path $ls){
-            $j=Get-Content $ls -Raw -Encoding UTF8 | ConvertFrom-Json
-            if($null -ne $j.profile -and -not [string]::IsNullOrWhiteSpace([string]$j.profile.last_used)){
-                $profile=[string]$j.profile.last_used
-            }
-        }
-    } catch {
-        Log ("browser profile detect warning: " + $_.Exception.Message)
-    }
-
-    if(-not (Test-Path (Join-Path $b.UserData $profile))){
-        $profile='Default'
-    }
-
-    return [pscustomobject]@{
-        Exe=[string]$b.Exe
-        UserData=[string]$b.UserData
-        Profile=[string]$profile
-        Kind=[string]$b.Kind
-    }
-}
-
-function Copy-SharedFile([string]$Source,[string]$Destination) {
-    if(-not (Test-Path $Source)){ return $false }
-    try {
-        $parent=Split-Path -Parent $Destination
-        if(-not [string]::IsNullOrWhiteSpace($parent)){
-            New-Item -ItemType Directory -Path $parent -Force | Out-Null
-        }
-
-        $src=$null
-        $dst=$null
-        try {
-            $src=New-Object System.IO.FileStream(
-                $Source,
-                [System.IO.FileMode]::Open,
-                [System.IO.FileAccess]::Read,
-                ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
-            )
-            $dst=New-Object System.IO.FileStream(
-                $Destination,
-                [System.IO.FileMode]::Create,
-                [System.IO.FileAccess]::Write,
-                [System.IO.FileShare]::Read
-            )
-            $src.CopyTo($dst)
-            $dst.Flush()
-        } finally {
-            if($null -ne $dst){ $dst.Dispose() }
-            if($null -ne $src){ $src.Dispose() }
-        }
-        return $true
-    } catch {
-        Log ("shared copy failed: " + $Source + " :: " + $_.Exception.Message)
-        return $false
-    }
-}
-
-function Copy-ProfileTree([string]$SourceDir,[string]$DestinationDir) {
-    if(-not (Test-Path $SourceDir)){ return }
-    $skipDirs=@(
-        'Cache','Code Cache','GPUCache','GrShaderCache','ShaderCache',
-        'DawnCache','Media Cache','Crashpad','blob_storage'
-    )
-
-    try {
-        Get-ChildItem $SourceDir -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
-            $src=$_.FullName
-            $rel=$src.Substring($SourceDir.Length).TrimStart('\')
-            $skip=$false
-            foreach($sd in $skipDirs){
-                if($rel -match ('(^|\\)' + [regex]::Escape($sd) + '(\\|$)')){
-                    $skip=$true
-                    break
-                }
-            }
-            if($skip){ return }
-
-            if($_.Name -match '^(LOCK|Singleton.*)$'){ return }
-
-            $dst=Join-Path $DestinationDir $rel
-            [void](Copy-SharedFile $src $dst)
-        }
-    } catch {
-        Log ("profile tree copy warning: " + $_.Exception.Message)
-    }
-}
-
-function Prepare-BrowserBridgeProfile([bool]$Force=$false) {
-    try {
-        if(-not $Force -and (Test-Path $BrowserCloneReadyPath) -and (Test-Path $BrowserProfileNamePath)){
-            $p=(Get-Content $BrowserProfileNamePath -Raw -ErrorAction SilentlyContinue).Trim()
-            if(-not [string]::IsNullOrWhiteSpace($p)){ return $true }
-        }
-
-        $src=Get-BrowserSourceProfile
-        if($null -eq $src){
-            Log 'browser session clone failed: Chrome/Edge profile not found'
-            return $false
-        }
-
-        # v0.3.6 created a separate logged-out profile. Replace it completely.
-        if(Test-Path $BrowserBridgeProfileDir){
-            try { Remove-Item $BrowserBridgeProfileDir -Recurse -Force -ErrorAction Stop }
-            catch {
-                Stop-BrowserBridge
-                Start-Sleep -Milliseconds 300
-                Remove-Item $BrowserBridgeProfileDir -Recurse -Force -ErrorAction SilentlyContinue
-            }
-        }
-        New-Item -ItemType Directory -Path $BrowserBridgeProfileDir -Force | Out-Null
-
-        # Chromium cookie encryption metadata.
-        [void](Copy-SharedFile (Join-Path $src.UserData 'Local State') (Join-Path $BrowserBridgeProfileDir 'Local State'))
-
-        $srcProfile=Join-Path $src.UserData $src.Profile
-        $dstProfile=Join-Path $BrowserBridgeProfileDir $src.Profile
-        New-Item -ItemType Directory -Path $dstProfile -Force | Out-Null
-
-        # Copy session-critical data. This avoids forcing Google/OpenAI OAuth
-        # through an embedded WebView on managed office PCs.
-        foreach($name in @('Preferences','Secure Preferences')){
-            [void](Copy-SharedFile (Join-Path $srcProfile $name) (Join-Path $dstProfile $name))
-        }
-
-        foreach($dir in @('Network','Local Storage','Session Storage','IndexedDB','WebStorage','Storage')){
-            $s=Join-Path $srcProfile $dir
-            $d=Join-Path $dstProfile $dir
-            if(Test-Path $s){ Copy-ProfileTree $s $d }
-        }
-
-        Set-Content -Path $BrowserProfileNamePath -Value $src.Profile -Encoding UTF8
-        Set-Content -Path $BrowserCloneReadyPath -Value (
-            [ordered]@{
-                clonedAt=(Get-Date).ToString('o')
-                browser=$src.Kind
-                sourceProfile=$src.Profile
-            } | ConvertTo-Json -Compress
-        ) -Encoding UTF8
-        Log ("browser login session cloned from " + $src.Kind + " profile=" + $src.Profile)
-        return $true
-    } catch {
-        Log ("browser session clone failed: " + $_.Exception.ToString())
-        return $false
-    }
-}
-
-function Start-NonoServer {
-    try {
-        $existing=@(
-            Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-            Where-Object {
-                $_.CommandLine -and $_.CommandLine -match '(?i)NonoServer\.ps1'
-            }
-        )
-        if($existing.Count -gt 0){ return $true }
-
-        $server=Join-Path $AppDir 'NonoServer.ps1'
-        if(-not (Test-Path $server)){ return $false }
-
-        $pw=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $p=Start-Process -FilePath $pw -ArgumentList @(
-            '-NoLogo','-NoProfile','-ExecutionPolicy','Bypass',
-            '-WindowStyle','Hidden','-File',"`"$server`""
-        ) -WindowStyle Hidden -PassThru
-        $script:NonoServerProcess=$p
-        Start-Sleep -Milliseconds 250
-        Log 'Nono local server started'
-        return $true
-    } catch {
-        Log ("Nono server start failed: " + $_.Exception.Message)
-        return $false
-    }
-}
-
-function Stop-NonoServer {
-    try {
-        Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-        Where-Object {
-            $_.CommandLine -and $_.CommandLine -match '(?i)NonoServer\.ps1'
-        } | ForEach-Object {
-            try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
-        }
-    } catch {}
-}
-
-function Test-ChromeExtensionConnected {
-    try {
-        if(-not (Test-Path $ConnectionPath)){ return $false }
-        $c=Get-Content $ConnectionPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if($null -eq $c.updated){ return $false }
-        $dt=[datetime]::Parse([string]$c.updated)
-        return (((Get-Date)-$dt).TotalSeconds -le 95)
-    } catch {
-        return $false
-    }
-}
-
-function Get-BrowserBridgeTargets {
-    try {
-        $uri="http://127.0.0.1:$BrowserDebugPort/json"
-        return @(Invoke-RestMethod -Uri $uri -TimeoutSec 2 -ErrorAction Stop)
-    } catch {
-        return @()
-    }
-}
-
-function Invoke-CdpRequest([string]$WsUrl,[string]$Method,[object]$Params=$null,[int]$TimeoutMs=7000) {
-    if(-not (Ensure-CdpType)){ throw 'Chrome CDP helper를 초기화하지 못했습니다.' }
-    $script:CdpSeq++
-    $id=[int]$script:CdpSeq
-    $req=[ordered]@{ id=$id; method=$Method }
-    if($null -ne $Params){ $req.params=$Params }
-    $json=$req | ConvertTo-Json -Depth 12 -Compress
-    $raw=[NonoCdpClient]::Request($WsUrl,$json,$id,$TimeoutMs)
-    $obj=$raw | ConvertFrom-Json
-    if($null -ne $obj.error){
-        throw ("Chrome CDP error: " + ($obj.error | ConvertTo-Json -Compress))
-    }
-    return $obj
-}
-
-function Invoke-CdpNavigate($Target,[string]$Url) {
-    if($null -eq $Target -or [string]::IsNullOrWhiteSpace([string]$Target.webSocketDebuggerUrl)){ return $false }
-    try {
-        [void](Invoke-CdpRequest ([string]$Target.webSocketDebuggerUrl) 'Page.navigate' ([ordered]@{url=$Url}) 5000)
-        return $true
-    } catch {
-        Log ("Chrome bridge navigation failed: " + $_.Exception.Message)
-        return $false
-    }
-}
-
-function Read-ChromeBridgeLatest($Target,[bool]$AllowNotify=$false) {
-    try {
-        if($null -eq $Target){ return $false }
-        $ws=[string]$Target.webSocketDebuggerUrl
-        if([string]::IsNullOrWhiteSpace($ws)){ return $false }
-
-        $extract=Get-WebViewExtractScript
-        $expr='JSON.stringify(' + $extract + ')'
-        $r=Invoke-CdpRequest $ws 'Runtime.evaluate' ([ordered]@{
-            expression=$expr
-            returnByValue=$true
-            awaitPromise=$false
-        }) 7000
-
-        $value=$r.result.result.value
-        if([string]::IsNullOrWhiteSpace([string]$value)){ return $false }
-        $payload=([string]$value) | ConvertFrom-Json
-        if($null -eq $payload){ return $false }
-
-        $text=[string]$payload.text
-        if([string]::IsNullOrWhiteSpace($text)){ return $false }
-
-        $summary=@()
-        try { $summary=@($payload.summary) } catch {}
-        Accept-NonoRaw $text ([string]$Target.url) $AllowNotify 'Browser-clone' $summary
-        return $true
-    } catch {
-        Log ("browser clone read failed: " + $_.Exception.Message)
-        return $false
-    }
-}
-
-function Stop-BrowserBridge {
-    $script:BrowserBridgeConnected=$false
-    $script:BrowserBridgeStarted=$false
-    try {
-        Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-          Where-Object {
-              $_.Name -match '^(chrome|msedge)\.exe$' -and
-              $_.CommandLine -and
-              $_.CommandLine -like ('*' + $BrowserBridgeProfileDir + '*')
-          } | ForEach-Object {
-              try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
-          }
-    } catch {}
-}
-
-function Start-BrowserBridge([bool]$AutoStart=$false) {
-    try {
-        [void](Start-NonoServer)
-
-        $src=Get-BrowserSourceProfile
-        if($null -eq $src){
-            Log 'company mode: Chrome/Edge not found; extension/server fallback only'
-            $script:BrowserBridgeStarted=$true
-            return $false
-        }
-
-        if(-not (Prepare-BrowserBridgeProfile $false)){
-            Log 'company mode: session clone unavailable; extension/server fallback only'
-            $script:BrowserBridgeStarted=$true
-            return $false
-        }
-
-        $profile=(Get-Content $BrowserProfileNamePath -Raw -ErrorAction SilentlyContinue).Trim()
-        if([string]::IsNullOrWhiteSpace($profile)){ $profile='Default' }
-
-        $targets=Get-BrowserBridgeTargets
-        if($targets.Count -eq 0){
-            $target=[string]$script:S.NonoUrl
-            if([string]::IsNullOrWhiteSpace($target)){ $target='https://chatgpt.com/' }
-
-            $args=@(
-                "--remote-debugging-port=$BrowserDebugPort",
-                "--remote-debugging-address=127.0.0.1",
-                '--remote-allow-origins=*',
-                "--user-data-dir=`"$BrowserBridgeProfileDir`"",
-                "--profile-directory=`"$profile`"",
-                '--no-first-run',
-                '--no-default-browser-check',
-                '--start-minimized',
-                $target
-            )
-            Start-Process -FilePath $src.Exe -ArgumentList $args
-            $script:BrowserBridgeLastStart=Get-Date
-            Log ("company cloned browser launched profile=" + $profile)
-        }
-
-        $script:BrowserBridgeStarted=$true
-        return $true
-    } catch {
-        Log ("company cloned browser start failed: " + $_.Exception.ToString())
-        $script:BrowserBridgeStarted=$true
-        return $false
-    }
-}
-
-function Poll-BrowserBridge {
-    if(-not [bool]$script:S.BrowserBridgeEnabled){ return }
-    if($script:BrowserBridgePollBusy){ return }
-
-    $script:BrowserBridgePollBusy=$true
-    try {
-        # Route A: old/updated Chrome extension in the already logged-in regular Chrome.
-        # This is a zero-login fallback and can coexist with the cloned browser route.
-        $extConnected=Test-ChromeExtensionConnected
-
-        # Route B: cloned normal Chrome/Edge profile with the current office login session.
-        $targets=Get-BrowserBridgeTargets
-        if($targets.Count -eq 0){
-            if(((Get-Date)-$script:BrowserBridgeLastStart).TotalSeconds -gt 12){
-                [void](Start-BrowserBridge $true)
-            }
-            $script:BrowserBridgeConnected=$extConnected
-            return
-        }
-
-        $script:BrowserBridgeStarted=$true
-        $saved=[string]$script:S.NonoUrl
-
-        $target=@($targets | Where-Object {
-            [string]$_.type -eq 'page' -and (Is-NonoTargetUrl ([string]$_.url))
-        } | Select-Object -First 1)
-
-        if($target.Count -eq 0){
-            $chat=@($targets | Where-Object {
-                [string]$_.type -eq 'page' -and
-                (Is-ChatGptUrl ([string]$_.url)) -and
-                -not (Is-AuthUrl ([string]$_.url))
-            } | Select-Object -First 1)
-
-            if($chat.Count -gt 0 -and
-               -not [string]::IsNullOrWhiteSpace($saved) -and
-               $saved -ne 'https://chatgpt.com/' -and
-               $saved -ne 'https://www.chatgpt.com/'){
-                [void](Invoke-CdpNavigate $chat[0] $saved)
-            }
-
-            $script:BrowserBridgeConnected=$extConnected
-            return
-        }
-
-        $allow=$script:BrowserBridgeBaselineReady
-        $ok=Read-ChromeBridgeLatest $target[0] $allow
-        if($ok -and -not $script:BrowserBridgeBaselineReady){
-            $script:BrowserBridgeBaselineReady=$true
-            Set-Unread $false
-            try { Set-Content -Path $BrowserBridgeReadyPath -Value (Get-Date).ToString('o') -Encoding UTF8 } catch {}
-            Log 'company browser baseline captured; startup notification suppressed'
-        }
-
-        $script:BrowserBridgeConnected=($ok -or $extConnected)
-    } finally {
-        $script:BrowserBridgePollBusy=$false
-    }
-}
-
 function Shutdown-InternalWebView {
     try { Stop-WebViewBaselineRetry } catch {}
     try { Stop-WebViewObserverInstallTimer } catch {}
@@ -1458,33 +807,6 @@ function Shutdown-InternalWebView {
     $script:WebViewInitStarted=$false
 }
 
-function Enable-OfficeBrowserMode {
-    $script:S.BrowserBridgeEnabled=$true
-    try { Save-Settings } catch {}
-
-    # Never leave the WebView2 login window alive in company mode.
-    Shutdown-InternalWebView
-
-    # Force a fresh copy once when explicitly enabling company mode.
-    try {
-        Stop-BrowserBridge
-        Remove-Item $BrowserCloneReadyPath -Force -ErrorAction SilentlyContinue
-        Remove-Item $BrowserProfileNamePath -Force -ErrorAction SilentlyContinue
-    } catch {}
-    [void](Prepare-BrowserBridgeProfile $true)
-    [void](Start-BrowserBridge $false)
-    Update-Connection
-}
-
-function Disable-OfficeBrowserMode {
-    $script:S.BrowserBridgeEnabled=$false
-    try { Save-Settings } catch {}
-    Stop-BrowserBridge
-    Stop-NonoServer
-    if(-not $script:WebViewInitStarted){ Initialize-WebView2Bridge $false }
-    Update-Connection
-}
-
 function Open-NonoConnection {
     Show-InternalBrowser
 }
@@ -1494,6 +816,7 @@ function Exit-NonoWidget {
     $script:ReallyExit=$true
 
     try { if($null -ne $script:MainTimer){ $script:MainTimer.Stop() } } catch {}
+    try { if($null -ne $script:SettingsSaveTimer){$script:SettingsSaveTimer.Stop();$script:SettingsSaveTimer.Dispose();$script:SettingsSaveTimer=$null} } catch {}
     try { if($null -ne $script:TickerTimer){ $script:TickerTimer.Stop(); $script:TickerTimer.Dispose(); $script:TickerTimer=$null } } catch {}
     try { Stop-HistoryRecovery 'exit' } catch {}
     try { Stop-MiniTickerAnimation } catch {}
@@ -1504,10 +827,7 @@ function Exit-NonoWidget {
     try { Close-DetailImmediate } catch {}
     try { Stop-WebViewBaselineRetry } catch {}
     try { Stop-WebViewObserverInstallTimer } catch {}
-    try { Shutdown-InternalWebView } catch {}
-    try { Stop-BrowserBridge } catch {}
-    try { Stop-NonoServer } catch {}
-    try { Save-Settings } catch {}
+    try { Shutdown-InternalWebView } catch {}    try { Save-Settings } catch {}
 
     try {
         if($null -ne $Tray){
@@ -1796,11 +1116,6 @@ function Stop-HistoryRecovery([string]$Reason='done') {
 function Start-HistoryRecovery {
     if($script:HistoryRecoveryStarted){ return }
     $script:HistoryRecoveryStarted=$true
-
-    if(-not [bool]$script:S.HistoryRecoveryEnabled){
-        Log 'history recovery disabled'
-        return
-    }
 
     $script:HistoryRecoveryTarget=[Math]::Max(1,[Math]::Min(50,[int]$script:S.HistoryRecoveryCount))
     $script:HistoryRecoverySeen=@{}
@@ -2320,6 +1635,15 @@ function Get-WebViewObserverScript {
       }, 1800);
     }, 500);
   }
+
+  function postHeartbeat(){
+    try{window.chrome.webview.postMessage(JSON.stringify({type:'heartbeat',at:new Date().toISOString()}));}catch(e){}
+  }
+  try{
+    if(window.__NONO_WV2_HEARTBEAT_TIMER__)clearInterval(window.__NONO_WV2_HEARTBEAT_TIMER__);
+    window.__NONO_WV2_HEARTBEAT_TIMER__=setInterval(postHeartbeat,45000);
+    setTimeout(postHeartbeat,800);
+  }catch(e){}
 
   const obs = new MutationObserver(schedule);
   obs.observe(document.documentElement || document, {
@@ -3013,6 +2337,7 @@ function Initialize-WebView2Bridge([bool]$ShowWindow=$false) {
 
         $bf = New-Object System.Windows.Forms.Form
         $bf.Text='노노 내부 브라우저'
+        try{$bfIconPath=Join-Path $PSScriptRoot 'nono.ico';if(Test-Path $bfIconPath){$bf.Icon=New-Object System.Drawing.Icon($bfIconPath)}}catch{}
         $bf.StartPosition=[System.Windows.Forms.FormStartPosition]::CenterScreen
         $bf.Size=New-Object System.Drawing.Size(1160,790)
         $bf.MinimumSize=New-Object System.Drawing.Size(860,600)
@@ -3122,8 +2447,13 @@ function Initialize-WebView2Bridge([bool]$ShowWindow=$false) {
                 $raw=$e.TryGetWebMessageAsString()
                 if([string]::IsNullOrWhiteSpace($raw)){ return }
                 $msg=$raw | ConvertFrom-Json
+                if([string]$msg.type -eq 'heartbeat'){
+                    $script:WebViewObserverHeartbeatAt=Get-Date
+                    return
+                }
                 if([string]$msg.type -eq 'latest' -and -not [string]::IsNullOrWhiteSpace([string]$msg.text)){
                     $script:WebViewLastObserverAt=Get-Date
+                    $script:WebViewObserverHeartbeatAt=Get-Date
                     $allow=$script:WebView2BaselineReady
                     $summary=@()
                     try { $summary=@($msg.summary) } catch {}
@@ -3216,7 +2546,6 @@ function Initialize-WebView2Bridge([bool]$ShowWindow=$false) {
                     if(-not $script:WebView2BaselineReady){
                         Start-WebViewBaselineRetry
                     }
-                    Start-HistoryRecovery
 
                     Set-InternalBrowserStatus '● 노노 연결됨' ([System.Drawing.Color]::DarkGreen)
                 } elseif(Is-AuthUrl $u){
@@ -4295,6 +3624,53 @@ function Get-TickerSpeedValues {
 }
 
 
+function Get-TickerStreamKey {
+    try{
+        $parts=New-Object System.Collections.Generic.List[string]
+        foreach($it in @($script:TickerItems)){
+            if($null -eq $it){continue}
+            $parts.Add(([string]$it.Text)+'|'+([string]$it.HistoryPath))
+        }
+        return (Get-NonoHash (($parts.ToArray()) -join [Environment]::NewLine))
+    }catch{return ''}
+}
+
+function Get-TickerResumeJson {
+    try{
+        $raw=[string]$script:TickerPlaybackStateJson
+        if([string]::IsNullOrWhiteSpace($raw)){return 'null'}
+        $o=$raw | ConvertFrom-Json
+        if($null -eq $o -or [string]$o.key -ne [string](Get-TickerStreamKey)){return 'null'}
+        return $raw.Replace('</','<\/')
+    }catch{return 'null'}
+}
+
+function Capture-TickerPlaybackState([System.Windows.Forms.WebBrowser]$Browser) {
+    try{
+        if($null -eq $Browser -or $Browser.IsDisposed -or $null -eq $Browser.Document){return $false}
+        $raw=[string]$Browser.Document.InvokeScript('nonoGetState')
+        if([string]::IsNullOrWhiteSpace($raw)){return $false}
+        $o=$raw | ConvertFrom-Json
+        if($null -eq $o -or [string]$o.key -ne [string](Get-TickerStreamKey)){return $false}
+        $script:TickerPlaybackStateJson=$raw
+        $script:TickerPlaybackCapturedAt=Get-Date
+        try{
+            $idx=[int]$o.currentIndex
+            if($idx -ge 0 -and $idx -lt @($script:TickerItems).Count){[void](Set-CurrentTickerIndex $idx)}
+        }catch{}
+        try{[void]$Browser.Document.InvokeScript('nonoFreeze')}catch{}
+        return $true
+    }catch{
+        Log ('ticker playback capture skipped: '+$_.Exception.Message)
+        return $false
+    }
+}
+
+function Clear-TickerPlaybackState {
+    $script:TickerPlaybackStateJson=''
+    $script:TickerPlaybackCapturedAt=[datetime]::MinValue
+}
+
 function Get-TickerHtml($Current,$Next,[bool]$WindowChrome=$false) {
     $t=Current-Theme
     $accent=Get-AccentHex
@@ -4328,6 +3704,8 @@ function Get-TickerHtml($Current,$Next,[bool]$WindowChrome=$false) {
     }catch{$itemsJson='[]'}
     $startIndex=0
     try{$startIndex=[Math]::Max(0,[Math]::Min([Math]::Max(0,$payload.Count-1),[int]$script:TickerIndex))}catch{}
+    $streamKey=Get-TickerStreamKey
+    $resumeJson=Get-TickerResumeJson
 
     return @"
 <!doctype html><html><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -4348,8 +3726,12 @@ $windowAnchorCss
 (function(){
   var items=$itemsJson;
   if(!Array.isArray(items)) items=items?[items]:[];
+  var streamKey='$streamKey', mode='$mode', resume=$resumeJson;
   var startIndex=$startIndex, order='$order', repeatCount=$repeat, pxPerSec=$($spd.PxPerSec), slideMs=$($spd.SlideMs), fadeMs=$($spd.FadeMs), holdMs=$holdMs;
   var pauseOnHover=$pauseOnHover, paused=false;
+  function validResume(){return !!(resume&&resume.key===streamKey&&resume.mode===mode);}
+  if(validResume()&&Number.isFinite(Number(resume.currentIndex)))startIndex=Math.max(0,Math.min(items.length-1,Number(resume.currentIndex)|0));
+  window.nonoFreeze=function(){paused=true;return true;};
   var stage=document.getElementById('stage'), a=document.getElementById('a'), b=document.getElementById('b'), empty=document.getElementById('empty');
   var moveZone=document.getElementById('moveZone'),sizeZone=document.getElementById('sizeZone');
   if($windowChromeJs){
@@ -4366,7 +3748,7 @@ $windowAnchorCss
   // Both the main and mini WebBrowser instances run this exact engine.  The
   // deterministic PRNG keeps Random mode on the same sequence when both are
   // rendered from the same shared index.
-  var rngState=(0x6D2B79F5 ^ items.length ^ startIndex)>>>0;
+  var rngState=(validResume()&&Number.isFinite(Number(resume.rngState)))?(Number(resume.rngState)>>>0):((0x6D2B79F5 ^ items.length ^ startIndex)>>>0);
   function random01(){rngState^=(rngState<<13);rngState^=(rngState>>>17);rngState^=(rngState<<5);rngState>>>=0;return rngState/4294967296;}
   function syncIndex(idx){try{document.title='NONO_TICKER:'+idx+':'+Date.now();}catch(e){}}
 
@@ -4379,7 +3761,8 @@ $windowAnchorCss
     }
     return (idx+1)%items.length;
   }
-  var genIndex=startIndex, genRepeat=1;
+  var genIndex=(validResume()&&Number.isFinite(Number(resume.genIndex)))?Math.max(0,Math.min(items.length-1,Number(resume.genIndex)|0)):startIndex;
+  var genRepeat=(validResume()&&Number.isFinite(Number(resume.genRepeat)))?Math.max(1,Number(resume.genRepeat)|0):1;
   syncIndex(startIndex);
   function generateNext(){
     if(genRepeat<repeatCount){genRepeat++;return genIndex;}
@@ -4404,10 +3787,12 @@ $windowAnchorCss
   function animateValue(duration,draw,done){var elapsed=0,last=null;function f(ts){if(last===null)last=ts;var dt=ts-last;last=ts;if(!paused)elapsed+=dt;var p=Math.min(1,elapsed/duration);draw(p);if(p<1)requestAnimationFrame(f);else if(done)done();}requestAnimationFrame(f);}
   function waitUnpaused(ms,done){var elapsed=0,last=Date.now();function tick(){var now=Date.now();if(!paused)elapsed+=(now-last);last=now;if(elapsed>=ms){done();return;}setTimeout(tick,50);}setTimeout(tick,50);}
 
-  if('$mode'==='scroll'){
-    var aIdx=startIndex,bIdx=generateNext();
+  if(mode==='scroll'){
+    var useResume=validResume()&&Number.isFinite(Number(resume.ax))&&Number.isFinite(Number(resume.aIdx));
+    var aIdx=useResume?Math.max(0,Math.min(items.length-1,Number(resume.aIdx)|0)):startIndex;
+    var bIdx=useResume&&Number.isFinite(Number(resume.bIdx))?Math.max(0,Math.min(items.length-1,Number(resume.bIdx)|0)):generateNext();
     setNode(a,aIdx);setNode(b,bIdx);a.style.display='flex';b.style.display='flex';
-    var gap=18, ax=8, bx=0, last=null, layoutToken=0;
+    var gap=18, ax=useResume?Number(resume.ax):8, bx=useResume&&Number.isFinite(Number(resume.bx))?Number(resume.bx):0, last=null, layoutToken=0;
     a.style.left='0px';b.style.left='0px';
     function place(node,x){node.style.transform='translate3d('+x+'px,0,0)';}
     // v1.0: measure only the item's rendered width, never its screen X/Y.
@@ -4438,7 +3823,11 @@ $windowAnchorCss
       setTimeout(function(){if(token===layoutToken)alignFollower();},120);
       setTimeout(function(){if(token===layoutToken)alignFollower();},500);
     }
-    place(a,ax);alignFollower();settleFollower();
+    place(a,ax);
+    if(useResume){place(b,bx);}else{alignFollower();settleFollower();}
+    window.nonoGetState=function(){
+      return JSON.stringify({v:1,key:streamKey,mode:mode,currentIndex:aIdx,aIdx:aIdx,bIdx:bIdx,ax:ax,bx:bx,genIndex:genIndex,genRepeat:genRepeat,rngState:rngState});
+    };
     try{window.onresize=function(){alignFollower();};}catch(e){}
     function frame(ts){
       if(last===null)last=ts;
@@ -4459,6 +3848,9 @@ $windowAnchorCss
   }
 
   var current=startIndex;
+  window.nonoGetState=function(){
+    return JSON.stringify({v:1,key:streamKey,mode:mode,currentIndex:current,genIndex:genIndex,genRepeat:genRepeat,rngState:rngState});
+  };
   setNode(a,current);a.style.display='flex';a.style.left='8px';a.style.width='calc(100% - 16px)';a.style.overflow='hidden';a.style.textOverflow='ellipsis';
   b.style.left='8px';b.style.width='calc(100% - 16px)';b.style.overflow='hidden';b.style.textOverflow='ellipsis';
   function nextCycle(){
@@ -4631,6 +4023,7 @@ function Restart-BriefingTickerTimer {
     try {
         if($null-ne$script:TickerTimer){$script:TickerTimer.Stop();$script:TickerTimer.Dispose();$script:TickerTimer=$null}
         $script:TickerDirty=$true;$script:TickerIndex=0
+        Clear-TickerPlaybackState
         Update-BriefingTickerLayout
         Refresh-BriefingTickerData $true
         Render-BriefingTicker
@@ -4750,7 +4143,7 @@ function Fill-HistoryBoardGrid([System.Windows.Forms.DataGridView]$Grid,[string]
         $partsExcluded=@(Get-HistoryTickerExcludedParts $o)
         $mainExcluded=$false
         try{$mainExcluded=[bool]$o.mainExcluded}catch{}
-        $tickerStatus=if($manual){'-'}elseif($wholeExcluded){'제외'}elseif($partsExcluded.Count -gt 0){'부분'}else{'표시'}
+        $tickerStatus=if($manual){'-'}elseif($wholeExcluded){'X'}elseif($partsExcluded.Count -gt 0){'△'}else{'O'}
         $isCurrent=$false
         try{
             $recEvent='';try{$recEvent=[string]$o.eventId}catch{}
@@ -4759,7 +4152,7 @@ function Fill-HistoryBoardGrid([System.Windows.Forms.DataGridView]$Grid,[string]
             $curHash=Get-NonoHash ([string]$script:MainRawText)
             $isCurrent=(((-not [string]::IsNullOrWhiteSpace($recEvent)) -and $recEvent -eq [string]$script:MainEventId) -or ($recHash -eq $curHash))
         }catch{}
-        $mainStatus=if($mainExcluded){'숨김'}elseif($isCurrent -or $manual){'현재'}else{'표시'}
+        $mainStatus=if($mainExcluded){'X'}else{'O'}
         $dt=[datetime]$rec.CapturedAt
         $displayTitle=Remove-NonoBriefingMarker ([string]$o.title)
         $n=$Grid.Rows.Add($dt.ToString('MM-dd'),$dt.ToString('HH:mm'),$displayTitle,$tickerStatus,$mainStatus)
@@ -4947,8 +4340,10 @@ function Show-HistoryBoard([string]$SelectPath='') {
     $grid.Columns['date'].FillWeight=18
     $grid.Columns['time'].FillWeight=18
     $grid.Columns['title'].FillWeight=100
-    $grid.Columns['ticker'].FillWeight=22
-    $grid.Columns['main'].FillWeight=22
+    $grid.Columns['ticker'].FillWeight=12
+    $grid.Columns['main'].FillWeight=12
+    $grid.Columns['ticker'].DefaultCellStyle.Alignment=[System.Windows.Forms.DataGridViewContentAlignment]::MiddleCenter
+    $grid.Columns['main'].DefaultCellStyle.Alignment=[System.Windows.Forms.DataGridViewContentAlignment]::MiddleCenter
     $split.Panel1.Controls.Add($grid)
 
     $preview=New-Object System.Windows.Forms.WebBrowser
@@ -5614,18 +5009,6 @@ $MenuOffice = $TrayMenu.Items.Add('어제 테스트판 로그인')
 [void]$TrayMenu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $MenuDiag = $TrayMenu.Items.Add('진단 상태')
 $MenuPool = $TrayMenu.Items.Add('전광판 후보 미리보기')
-$MenuProfile = New-Object System.Windows.Forms.ToolStripMenuItem
-$MenuProfile.Text='집 / 회사 프로필'
-$MenuProfileHomeSave=$MenuProfile.DropDownItems.Add('집 - 현재 상태 저장')
-$MenuProfileHomeApply=$MenuProfile.DropDownItems.Add('집 - 적용')
-$MenuProfileOfficeSave=$MenuProfile.DropDownItems.Add('회사 - 현재 상태 저장')
-$MenuProfileOfficeApply=$MenuProfile.DropDownItems.Add('회사 - 적용')
-[void]$TrayMenu.Items.Add($MenuProfile)
-$MenuBackup = New-Object System.Windows.Forms.ToolStripMenuItem
-$MenuBackup.Text='백업 / 복구'
-$MenuBackupNow=$MenuBackup.DropDownItems.Add('지금 백업')
-$MenuRestoreLatest=$MenuBackup.DropDownItems.Add('최근 백업 복구')
-[void]$TrayMenu.Items.Add($MenuBackup)
 $MenuUpdate = New-Object System.Windows.Forms.ToolStripMenuItem
 $MenuUpdate.Text='업데이트'
 $MenuUpdateCheck=$MenuUpdate.DropDownItems.Add('업데이트 확인')
@@ -5653,7 +5036,6 @@ function Save-Settings {
             AccentColor=[string]$script:S.AccentColor
             FontName=$script:S.FontName
             FontSize=$script:S.FontSize
-            NativeToastEnabled=[bool]$script:S.NativeToastEnabled
             DetailPopupEnabled=[bool]$script:S.DetailPopupEnabled
             DetailAutoCloseSeconds=[int]$script:S.DetailAutoCloseSeconds
             DetailCloseEffect=[string]$script:S.DetailCloseEffect
@@ -5667,7 +5049,6 @@ function Save-Settings {
             SymbolCompatibilityEnabled=[bool]$script:S.SymbolCompatibilityEnabled
             KeywordFilterEnabled=[bool]$script:S.KeywordFilterEnabled
             AlertKeywords=[string]$script:S.AlertKeywords
-            BrowserBridgeEnabled=[bool]$script:S.BrowserBridgeEnabled
             HistoryEnabled=[bool]$script:S.HistoryEnabled
             TickerEnabled=[bool]$script:S.TickerEnabled
             TickerPosition=[string]$script:S.TickerPosition
@@ -5682,7 +5063,6 @@ function Save-Settings {
             TickerHoldSeconds=[int]$script:S.TickerHoldSeconds
             TickerOrderMode=[string]$script:S.TickerOrderMode
             TickerPauseOnHover=[bool]$script:S.TickerPauseOnHover
-            HistoryRecoveryEnabled=[bool]$script:S.HistoryRecoveryEnabled
             HistoryRecoveryCount=[int]$script:S.HistoryRecoveryCount
             TrayTickerEnabled=[bool]$script:S.TrayTickerEnabled
             TrayTickerMode=[string]$script:S.TrayTickerMode
@@ -5708,104 +5088,31 @@ function Save-Settings {
 }
 
 
+function Schedule-SettingsSave([int]$DelayMs=700){
+    try{
+        if($null -ne $script:SettingsSaveTimer){
+            $script:SettingsSaveTimer.Stop()
+            $script:SettingsSaveTimer.Dispose()
+            $script:SettingsSaveTimer=$null
+        }
+        $timer=New-Object System.Windows.Forms.Timer
+        $timer.Interval=[Math]::Max(150,$DelayMs)
+        $script:SettingsSaveTimer=$timer
+        $timer.Add_Tick({
+            try{
+                $script:SettingsSaveTimer.Stop()
+                $script:SettingsSaveTimer.Dispose()
+                $script:SettingsSaveTimer=$null
+                Save-Settings
+            }catch{}
+        })
+        $timer.Start()
+    }catch{}
+}
+
 function Format-NonoDiagTime([datetime]$Value){
     if($Value -eq [datetime]::MinValue){ return '-' }
     return $Value.ToString('yyyy-MM-dd HH:mm:ss')
-}
-
-function Get-NonoProfilePath([string]$Name){
-    $safe=if($Name -eq '회사'){'office'}else{'home'}
-    return (Join-Path $ProfilesDir ($safe + '.json'))
-}
-
-function Save-NonoLayoutProfile([string]$Name){
-    try{
-        New-Item -ItemType Directory -Path $ProfilesDir -Force | Out-Null
-        $o=[ordered]@{
-            name=$Name; savedAt=(Get-Date).ToString('o')
-            Theme=[string]$script:S.Theme; AccentColor=[string]$script:S.AccentColor
-            TopMost=[bool]$Form.TopMost; Opacity=[int][Math]::Round($Form.Opacity*100)
-            X=[int]$Form.Left; Y=[int]$Form.Top; Width=[int]$Form.ClientSize.Width; Height=[int]$Form.ClientSize.Height
-            TrayTickerEnabled=[bool]$script:S.TrayTickerEnabled; TrayTickerDocked=[bool]$script:S.TrayTickerDocked
-            TrayTickerX=[int]$script:S.TrayTickerX; TrayTickerY=[int]$script:S.TrayTickerY
-            TrayTickerWidth=[int]$script:S.TrayTickerWidth; TrayTickerHeight=[int]$script:S.TrayTickerHeight
-            TrayTickerOpacity=[int]$script:S.TrayTickerOpacity; TrayTickerTopMost=[bool]$script:S.TrayTickerTopMost
-            TickerPauseOnHover=[bool]$script:S.TickerPauseOnHover
-        }
-        $o | ConvertTo-Json -Depth 4 | Set-Content -Path (Get-NonoProfilePath $Name) -Encoding UTF8
-        [System.Windows.Forms.MessageBox]::Show("$Name 프로필을 현재 위치/크기/테마로 저장했습니다.",'노노 프로필') | Out-Null
-    }catch{ Log ('profile save failed: '+$_.Exception.Message) }
-}
-
-function Apply-NonoLayoutProfile([string]$Name){
-    try{
-        $path=Get-NonoProfilePath $Name
-        if(-not(Test-Path $path)){
-            [System.Windows.Forms.MessageBox]::Show("저장된 $Name 프로필이 없습니다. 먼저 '현재 상태 저장'을 해주세요.",'노노 프로필') | Out-Null
-            return
-        }
-        $o=Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
-        foreach($n in 'Theme','AccentColor','TrayTickerEnabled','TrayTickerDocked','TrayTickerX','TrayTickerY','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TickerPauseOnHover'){
-            if($null -ne $o.$n){$script:S.$n=$o.$n}
-        }
-        if($null -ne $o.Opacity){$Form.Opacity=[Math]::Max(0.35,[Math]::Min(1.0,([double]$o.Opacity/100.0)))}
-        if($null -ne $o.TopMost){$Form.TopMost=[bool]$o.TopMost}
-        if($null -ne $o.Width -and $null -ne $o.Height){$Form.ClientSize=New-Object System.Drawing.Size([int]$o.Width,[int]$o.Height)}
-        if($null -ne $o.X -and $null -ne $o.Y){$Form.Location=New-Object System.Drawing.Point([int]$o.X,[int]$o.Y)}
-        Apply-Theme; Apply-ResponsiveLayout; Layout-MainResizeZones
-        if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){
-            $script:TickerMiniForm.Size=New-Object System.Drawing.Size([int]$script:S.TrayTickerWidth,[int]$script:S.TrayTickerHeight)
-            Position-TickerMiniWindow
-            Apply-MiniTickerVisuals
-        }
-        Save-Settings
-        [System.Windows.Forms.MessageBox]::Show("$Name 프로필을 적용했습니다.",'노노 프로필') | Out-Null
-    }catch{ Log ('profile apply failed: '+$_.Exception.ToString()) }
-}
-
-function New-NonoBackup([bool]$Silent=$false){
-    try{
-        New-Item -ItemType Directory -Path $BackupsDir -Force | Out-Null
-        $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
-        $stage=Join-Path $AppDir ('_backup_stage_'+$stamp)
-        New-Item -ItemType Directory -Path $stage -Force | Out-Null
-        if(Test-Path $SettingsPath){Copy-Item $SettingsPath (Join-Path $stage 'settings.json') -Force}
-        if(Test-Path $HistoryDir){Copy-Item $HistoryDir (Join-Path $stage 'history') -Recurse -Force}
-        if(Test-Path $ProfilesDir){Copy-Item $ProfilesDir (Join-Path $stage 'profiles') -Recurse -Force}
-        $zip=Join-Path $BackupsDir ('NonoBackup_'+$stamp+'.zip')
-        Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
-        Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-        @(Get-ChildItem $BackupsDir -Filter 'NonoBackup_*.zip' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -Skip 10) | Remove-Item -Force -ErrorAction SilentlyContinue
-        if(-not $Silent){[System.Windows.Forms.MessageBox]::Show("백업 완료:`r`n$zip",'노노 백업') | Out-Null}
-        return $zip
-    }catch{
-        Log ('backup failed: '+$_.Exception.ToString())
-        if(-not $Silent){[System.Windows.Forms.MessageBox]::Show('백업 실패: '+$_.Exception.Message,'노노 백업') | Out-Null}
-        return $null
-    }
-}
-
-function Restore-LatestNonoBackup {
-    try{
-        $zip=Get-ChildItem $BackupsDir -Filter 'NonoBackup_*.zip' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if($null -eq $zip){[System.Windows.Forms.MessageBox]::Show('복구할 백업이 없습니다.','노노 백업')|Out-Null;return}
-        $ans=[System.Windows.Forms.MessageBox]::Show("가장 최근 백업으로 설정/히스토리를 복구할까요?`r`n$($zip.Name)`r`n`r`n적용은 프로그램 재시작 후 완료됩니다.",'노노 백업 복구',[System.Windows.Forms.MessageBoxButtons]::YesNo,[System.Windows.Forms.MessageBoxIcon]::Question)
-        if($ans -ne [System.Windows.Forms.DialogResult]::Yes){return}
-        $tmp=Join-Path $AppDir '_restore_latest'
-        if(Test-Path $tmp){Remove-Item $tmp -Recurse -Force}
-        Expand-Archive -Path $zip.FullName -DestinationPath $tmp -Force
-        if(Test-Path (Join-Path $tmp 'settings.json')){Copy-Item (Join-Path $tmp 'settings.json') $SettingsPath -Force}
-        if(Test-Path (Join-Path $tmp 'history')){
-            if(Test-Path $HistoryDir){Remove-Item $HistoryDir -Recurse -Force}
-            Copy-Item (Join-Path $tmp 'history') $HistoryDir -Recurse -Force
-        }
-        if(Test-Path (Join-Path $tmp 'profiles')){
-            if(Test-Path $ProfilesDir){Remove-Item $ProfilesDir -Recurse -Force}
-            Copy-Item (Join-Path $tmp 'profiles') $ProfilesDir -Recurse -Force
-        }
-        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-        [System.Windows.Forms.MessageBox]::Show('복구 파일 적용 완료. 노노 위젯을 한 번 종료 후 다시 실행하면 됩니다.','노노 백업 복구')|Out-Null
-    }catch{Log ('restore failed: '+$_.Exception.ToString());[System.Windows.Forms.MessageBox]::Show('복구 실패: '+$_.Exception.Message,'노노 백업 복구')|Out-Null}
 }
 
 function Get-TickerPoolManageRows {
@@ -5957,13 +5264,13 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.3.5 진단
+노노 위젯 v1.3.6 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
 - WebView2 연결: $($script:WebView2Connected)
 - Observer 설치: $($script:WebViewObserverInstalled)
-- 마지막 Observer 감지: $(Format-NonoDiagTime $script:WebViewLastObserverAt)
+- 마지막 답변 감지: $(Format-NonoDiagTime $script:WebViewLastObserverAt)`r`n- Observer heartbeat: $(Format-NonoDiagTime $script:WebViewObserverHeartbeatAt)
 - Watchdog 실패 횟수: $($script:WebViewWatchdogFailures)
 
 수집/알림
@@ -5984,7 +5291,6 @@ function Show-NonoDiagnostics {
 파일
 - 설정: $SettingsPath
 - 로그: $LogPath
-- 백업: $BackupsDir
 "@
         }
         $refresh.Add_Click($fill)
@@ -6111,7 +5417,7 @@ function Invoke-NonoUpdateCheck([bool]$Silent=$false){
             return
         }
 
-        $body="새 버전 v$latest 을(를) 설치할까요?`r`n`r`n$notes`r`n`r`n설정/브리핑은 자동 백업됩니다."
+        $body="새 버전 v$latest 을(를) 설치할까요?`r`n`r`n$notes`r`n`r`n설정/브리핑은 그대로 유지됩니다."
         $ans=[System.Windows.Forms.MessageBox]::Show(
             $body,
             '노노 업데이트',
@@ -6130,8 +5436,6 @@ function Invoke-NonoUpdateCheck([bool]$Silent=$false){
             $notes=[string]$fresh.notes
             Log ('update confirmation refreshed to newer release v'+$latest)
         }
-
-        [void](New-NonoBackup $true)
         $updates=Join-Path $AppDir 'updates'
         New-Item -ItemType Directory -Path $updates -Force | Out-Null
         $zip=Join-Path $updates ("NonoUpdate_$latest.zip")
@@ -6246,25 +5550,6 @@ function Get-ResponsiveConnectionText([string]$SizeClass) {
             'small'  { return '연결 중' }
             'medium' { return 'WebView2 연결 중' }
             default  { return 'WebView2 연결 중' }
-        }
-    }
-
-    # WebView2 unavailable: only then show Chrome backup status if it really is active.
-    $chromeBackup = $false
-    try {
-        if(Test-Path $ConnectionPath){
-            $c = Get-Content $ConnectionPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            $t = [datetime]::Parse([string]$c.updated)
-            if(((Get-Date)-$t).TotalSeconds -le 95){ $chromeBackup = $true }
-        }
-    } catch {}
-
-    if($chromeBackup){
-        switch($SizeClass){
-            'tiny'   { return '백업' }
-            'small'  { return '백업 연결' }
-            'medium' { return 'Chrome 백업' }
-            default  { return 'Chrome 백업 연결됨' }
         }
     }
 
@@ -6588,7 +5873,7 @@ function Show-DetailedPopup([string]$Title,[string]$Raw) {
         $popup.Opacity = 1.0
 
         $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-        $bottomReserve = if([bool]$script:S.NativeToastEnabled){205}else{18}
+        $bottomReserve = 18
         $px = [Math]::Max($wa.Left,($wa.Right - $popup.Width - 18))
         $py = [Math]::Max($wa.Top,($wa.Bottom - $popup.Height - $bottomReserve))
         $popup.Location = New-Object System.Drawing.Point($px,$py)
@@ -7085,59 +6370,6 @@ function Show-CustomFallbackToast([string]$Title,[string]$Body) {
     }
 }
 
-function Show-NativeToast([string]$Title,[string]$Raw) {
-    try {
-        [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
-        [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
-        [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null
-
-        $parts = Split-ToastPreview $Raw
-        $safeTitle = Escape-Xml $Title
-        $safeP1 = Escape-Xml $parts.Part1
-        $safeP2 = Escape-Xml $parts.Part2
-
-        $imagePath = Join-Path $PSScriptRoot 'nono.png'
-        $imageUri = ''
-        if(Test-Path $imagePath){
-            try { $imageUri = ([System.Uri]$imagePath).AbsoluteUri } catch {}
-        }
-
-        $imageXml = ''
-        if(-not [string]::IsNullOrWhiteSpace($imageUri)){
-            $safeImage = Escape-Xml $imageUri
-            $imageXml = "<image placement='appLogoOverride' hint-crop='circle' src='$safeImage'/>"
-        }
-
-        # Title + two descriptive text elements.
-        # Windows may display up to about 4 descriptive lines depending on UI/scale.
-        $xmlString = @"
-<toast activationType="protocol" launch="nono-widget://open">
-  <visual>
-    <binding template="ToastGeneric">
-      $imageXml
-      <text hint-maxLines="1">$safeTitle</text>
-      <text hint-maxLines="2">$safeP1</text>
-      <text hint-maxLines="2">$safeP2</text>
-    </binding>
-  </visual>
-</toast>
-"@
-
-        $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-        $xml.LoadXml($xmlString)
-        $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
-        $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($ToastAppId)
-        $notifier.Show($toast)
-
-        Log 'native toast shown'
-        return $true
-    }
-    catch {
-        Log ("native toast failed: " + $_.Exception.ToString())
-        return $false
-    }
-}
-
 function Build-NotificationPreview([string]$Raw) {
     if([string]::IsNullOrWhiteSpace($Raw)){ return '새 노노 메시지가 도착했습니다.' }
 
@@ -7217,75 +6449,36 @@ function Show-NewAnswerNotification([string]$Raw) {
     $attempted = 0
     $succeeded = 0
 
-    # One sound per incoming Nono answer, regardless of how many visual alert types are enabled.
-    if([bool]$script:S.DetailPopupEnabled -or [bool]$script:S.NativeToastEnabled){
-        Play-NotificationSound
-    }
-
-    if([bool]$script:S.NativeToastEnabled){
-        $attempted++
-        if(Show-NativeToast $title $Raw){ $succeeded++ }
-    }
-
+    # One sound and one visual alert path only.
     if([bool]$script:S.DetailPopupEnabled){
-        $attempted++
-        if(Show-DetailedPopup $title $Raw){ $succeeded++ }
-    }
-
-    if($attempted -gt 0 -and $succeeded -eq 0){
-        $parts = Split-ToastPreview $Raw
-        $fallbackBody = $parts.Part1
-        if(-not [string]::IsNullOrWhiteSpace($parts.Part2)){
-            $fallbackBody += "`r`n" + $parts.Part2
-        }
-        Show-CustomFallbackToast $title $fallbackBody
-        $script:LastNotificationResult='대체 알림 사용'
-    }elseif($attempted -gt 0){
-        $script:LastNotificationResult=("정상 " + $succeeded + "/" + $attempted)
-    }else{
-        $script:LastNotificationResult='시각 알림 비활성'
-    }
+        Play-NotificationSound
+        $attempted=1
+        if(Show-DetailedPopup $title $Raw){$succeeded=1}
+        if($succeeded -eq 0){
+            $parts=Split-ToastPreview $Raw
+            $fallbackBody=$parts.Part1
+            if(-not [string]::IsNullOrWhiteSpace($parts.Part2)){$fallbackBody += [Environment]::NewLine + $parts.Part2}
+            Show-CustomFallbackToast $title $fallbackBody
+            $script:LastNotificationResult='대체 알림 사용'
+        }else{$script:LastNotificationResult='정상 1/1'}
+    }else{$script:LastNotificationResult='시각 알림 비활성'}
     $script:LastNotificationAt=Get-Date
-}
-
-function Load-Status {
-    # Home mode: WebView2 owns the stream.
-    # Company mode: regular-Chrome extension/server is an intentional backup.
-    if($script:WebView2Ready -and -not [bool]$script:S.BrowserBridgeEnabled){ return }
-    if(-not (Test-Path $StatusPath)){ return }
-    try {
-        $fi=Get-Item $StatusPath
-        if($fi.LastWriteTime -le $script:LastStatusStamp){ return }
-        $script:LastStatusStamp=$fi.LastWriteTime
-        $s=Get-Content $StatusPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if($s.raw){
-            $sum=@()
-            try { $sum=@($s.summary) } catch {}
-            Accept-NonoRaw ([string]$s.raw) ([string]$s.sourceUrl) $true 'Chrome-backup' $sum
-        }
-    } catch { Log ("status load failed: " + $_.Exception.Message) }
 }
 
 function Update-Connection {
     try {
+        $state=if($script:WebView2Connected){'connected'}elseif($script:WebView2AuthRequired){'auth'}elseif($script:WebView2Ready){'ready'}else{'waiting'}
+        if([string]$script:LastConnectionUiState -eq $state){return}
+        $script:LastConnectionUiState=$state
         $theme=Current-Theme
-        if($script:WebView2Connected){
-            $Sync.Text='WebView2 연결됨'
-            $Sync.ForeColor=C $theme.Success
-        } elseif($script:WebView2AuthRequired){
-            $Sync.Text='WebView2 로그인 필요'
-            $Sync.ForeColor=[System.Drawing.Color]::DarkOrange
-        } elseif($script:WebView2Ready){
-            $Sync.Text='WebView2 연결 중'
-            $Sync.ForeColor=C $theme.Muted
-        } else {
-            $Sync.Text='연결 대기'
-            $Sync.ForeColor=C $theme.Muted
+        switch($state){
+            'connected'{$Sync.ForeColor=C $theme.Success}
+            'auth'{$Sync.ForeColor=[System.Drawing.Color]::DarkOrange}
+            default{$Sync.ForeColor=C $theme.Muted}
         }
         Apply-ResponsiveLayout
     } catch {
         $Sync.Text='연결 확인 중'
-        Apply-ResponsiveLayout
     }
 }
 
@@ -7415,11 +6608,6 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
             # the top-level tool window inside the taskbar bounds. Explorer can
             # reorder its own topmost windows, so v1.3.2 uses shell window events
             # instead of a repeating polling/redraw loop.
-            try{[NonoNative]::ClearWindowOwner($f)}catch{}
-            if([NonoNative]::IsTaskbarChild($f)){
-                [NonoNative]::DetachFromTaskbar($f,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
-            }
-
             if($dock -and $task.Width -gt 0 -and $task.Height -gt 0){
                 $snap=Get-NonoPseudoDockBounds $task $rr
                 $f.SetBounds($snap.Left,$snap.Top,$snap.Width,$snap.Height)
@@ -7544,9 +6732,7 @@ function Ensure-TickerMiniWindow {
     $drag.Add_MouseDown({
         param($sender,$e)
         if($e.Button -eq [System.Windows.Forms.MouseButtons]::Left){
-            try{
-                [NonoNative]::ClearWindowOwner($script:TickerMiniForm)
-                try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
+            try{                try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
                 $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
                 $script:S.TrayTickerDocked=$false
                 [NonoNative]::BeginMove($script:TickerMiniForm)
@@ -7644,11 +6830,6 @@ function Position-TickerMiniWindow {
 
     $script:TickerMiniMoving=$true
     try{
-        try{[NonoNative]::ClearWindowOwner($f)}catch{}
-        if([NonoNative]::IsTaskbarChild($f)){
-            [NonoNative]::DetachFromTaskbar($f,$x,$y,$w,$h)
-        }
-
         if([bool]$script:S.TrayTickerDocked){
             $task=[NonoNative]::GetTaskbarRect()
             if($task.Width -gt 0 -and $task.Height -gt 0){
@@ -7700,6 +6881,7 @@ function Show-TickerMiniWindow {
 }
 
 function Hide-TickerMiniWindow {
+    try{[void](Capture-TickerPlaybackState $script:TickerMiniBrowser)}catch{}
     $script:TickerMiniActive=$false
     try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
     try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
@@ -7724,6 +6906,7 @@ function Hide-TickerMiniWindow {
 
 function Hide-ToTray {
     Ensure-Tray
+    try{[void](Capture-TickerPlaybackState $TickerBrowser)}catch{}
     $Form.Hide()
     # Tray button hides only the main board.  The floating/docked ticker is the
     # compact replacement view: if enabled and not already visible, create/show
@@ -7841,7 +7024,6 @@ function Show-Settings {
     $oldNotificationSoundEnabled=[bool]$script:S.NotificationSoundEnabled
     $oldNotificationSoundType=[string]$script:S.NotificationSoundType
     $oldDetailPopupEnabled=[bool]$script:S.DetailPopupEnabled
-    $oldNativeToastEnabled=[bool]$script:S.NativeToastEnabled
     $oldKeywordFilterEnabled=[bool]$script:S.KeywordFilterEnabled
     $oldAlertKeywords=[string]$script:S.AlertKeywords
     $oldAccentColor=[string]$script:S.AccentColor
@@ -7858,7 +7040,6 @@ function Show-Settings {
     $oldTickerHoldSeconds=[int]$script:S.TickerHoldSeconds
     $oldTickerOrderMode=[string]$script:S.TickerOrderMode
     $oldTickerPauseOnHover=[bool]$script:S.TickerPauseOnHover
-    $oldHistoryRecoveryEnabled=[bool]$script:S.HistoryRecoveryEnabled
     $oldHistoryRecoveryCount=[int]$script:S.HistoryRecoveryCount
     $oldTrayTickerEnabled=[bool]$script:S.TrayTickerEnabled
     $oldTrayTickerMode=[string]$script:S.TrayTickerMode
@@ -7894,12 +7075,13 @@ function Show-Settings {
     $table.Dock=[System.Windows.Forms.DockStyle]::Top
     $table.AutoSize=$true
     $table.AutoSizeMode=[System.Windows.Forms.AutoSizeMode]::GrowAndShrink
-    $table.Padding=New-Object System.Windows.Forms.Padding(18)
+    $table.Padding=New-Object System.Windows.Forms.Padding(18,18,18,54)
+    $settingsScroll.AutoScrollMargin=New-Object System.Drawing.Size(0,40)
     $table.ColumnCount=2
     $table.RowCount=16
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,165)))
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
-    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,78,92,102,170,118)){
+    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,66,92,82,170,118)){
         [void]$table.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,$rh)))
     }
     $settingsScroll.Controls.Add($table)
@@ -8149,13 +7331,11 @@ function Show-Settings {
     $NotifyPanel.WrapContents=$false
     $DetailCheck=New-Object System.Windows.Forms.CheckBox
     $DetailCheck.Text='긴 상세 알림창 표시'; $DetailCheck.Checked=[bool]$script:S.DetailPopupEnabled; $DetailCheck.AutoSize=$true
-    $NativeCheck=New-Object System.Windows.Forms.CheckBox
-    $NativeCheck.Text='아래 Windows 기본 알림도 같이 표시'; $NativeCheck.Checked=[bool]$script:S.NativeToastEnabled; $NativeCheck.AutoSize=$true
     $NotifyModeHint=New-Object System.Windows.Forms.Label
     $NotifyModeHint.Text='※ 실제 새 답변 알림은 메인 상태판이 트레이로 숨겨진 동안 표시됩니다. 플로팅/도킹 전광판은 알림을 막지 않습니다.'
     $NotifyModeHint.AutoSize=$true
     $NotifyModeHint.ForeColor=[System.Drawing.Color]::DimGray
-    $NotifyPanel.Controls.Add($DetailCheck); $NotifyPanel.Controls.Add($NativeCheck); $NotifyPanel.Controls.Add($NotifyModeHint)
+    $NotifyPanel.Controls.Add($DetailCheck); $NotifyPanel.Controls.Add($NotifyModeHint)
     $table.Controls.Add($NotifyPanel,1,11)
 
     Add-Label '알림 조건' 12
@@ -8198,36 +7378,25 @@ function Show-Settings {
     $RecoveryWrap.Margin=0
     [void]$RecoveryWrap.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,42)))
     [void]$RecoveryWrap.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
-
     $RecoveryPanel=New-Object System.Windows.Forms.FlowLayoutPanel
     $RecoveryPanel.Dock=[System.Windows.Forms.DockStyle]::Fill
     $RecoveryPanel.WrapContents=$false
-    $RecoveryCheck=New-Object System.Windows.Forms.CheckBox
-    $RecoveryCheck.Text='프로그램 시작 시 누락 정기브리핑 복구'
-    $RecoveryCheck.Checked=[bool]$script:S.HistoryRecoveryEnabled
-    $RecoveryCheck.AutoSize=$true
-    $RecoveryCheck.Padding=New-Object System.Windows.Forms.Padding(0,8,12,0)
-    $RecoveryPanel.Controls.Add($RecoveryCheck)
-
     $RecoveryLabel=New-Object System.Windows.Forms.Label
-    $RecoveryLabel.Text='최근'
+    $RecoveryLabel.Text='수동 복구 · 최근'
     $RecoveryLabel.AutoSize=$true
     $RecoveryLabel.Padding=New-Object System.Windows.Forms.Padding(0,10,3,0)
     $RecoveryPanel.Controls.Add($RecoveryLabel)
-
     $RecoveryCount=New-Object System.Windows.Forms.NumericUpDown
     $RecoveryCount.Minimum=1
     $RecoveryCount.Maximum=50
     $RecoveryCount.Value=[decimal][Math]::Max(1,[Math]::Min(50,[int]$script:S.HistoryRecoveryCount))
     $RecoveryCount.Width=58
     $RecoveryPanel.Controls.Add($RecoveryCount)
-
     $RecoverySuffix=New-Object System.Windows.Forms.Label
     $RecoverySuffix.Text='회'
     $RecoverySuffix.AutoSize=$true
     $RecoverySuffix.Padding=New-Object System.Windows.Forms.Padding(2,10,8,0)
     $RecoveryPanel.Controls.Add($RecoverySuffix)
-
     $RecoveryNow=New-Object System.Windows.Forms.Button
     $RecoveryNow.Text='지금 복구 실행'
     $RecoveryNow.AutoSize=$true
@@ -8246,7 +7415,6 @@ function Show-Settings {
 
     $RecoveryNow.Add_Click({
         try{
-            $script:S.HistoryRecoveryEnabled=[bool]$RecoveryCheck.Checked
             $script:S.HistoryRecoveryCount=[int]$RecoveryCount.Value
             $script:HistoryRecoveryTarget=[Math]::Max(1,[Math]::Min(50,[int]$script:S.HistoryRecoveryCount))
             Stop-HistoryRecovery 'manual-restart'
@@ -8517,10 +7685,6 @@ function Show-Settings {
     $Apply.Text='적용'; $Apply.Width=88; $Apply.Height=34; $Apply.Anchor=[System.Windows.Forms.AnchorStyles]::None
     $Buttons.Controls.Add($LeftActions,0,0); $Buttons.Controls.Add($Cancel,1,0); $Buttons.Controls.Add($Apply,2,0)
     $settingsFooter.Controls.Add($Buttons)
-
-    $RecoveryCount.Enabled=[bool]$RecoveryCheck.Checked
-    $RecoveryCheck.Add_CheckedChanged({$RecoveryCount.Enabled=[bool]$RecoveryCheck.Checked})
-
     $TrayW.Enabled=[bool]$TrayTickerCheck.Checked
     $TrayH.Enabled=[bool]$TrayTickerCheck.Checked
     $TrayOpacity.Enabled=[bool]$TrayTickerCheck.Checked
@@ -8595,7 +7759,6 @@ function Show-Settings {
         $script:S.NotificationSoundEnabled=$oldNotificationSoundEnabled
         $script:S.NotificationSoundType=$oldNotificationSoundType
         $script:S.DetailPopupEnabled=$oldDetailPopupEnabled
-        $script:S.NativeToastEnabled=$oldNativeToastEnabled
         $script:S.KeywordFilterEnabled=$oldKeywordFilterEnabled
         $script:S.AlertKeywords=$oldAlertKeywords
         $script:S.AccentColor=$oldAccentColor
@@ -8612,7 +7775,6 @@ function Show-Settings {
         $script:S.TickerHoldSeconds=$oldTickerHoldSeconds
         $script:S.TickerOrderMode=$oldTickerOrderMode
         $script:S.TickerPauseOnHover=$oldTickerPauseOnHover
-        $script:S.HistoryRecoveryEnabled=$oldHistoryRecoveryEnabled
         $script:S.HistoryRecoveryCount=$oldHistoryRecoveryCount
         $script:S.TrayTickerEnabled=$oldTrayTickerEnabled
         $script:S.TrayTickerMode=$oldTrayTickerMode
@@ -8645,7 +7807,6 @@ function Show-Settings {
         $script:S.TickerHoldSeconds=[int]$TickerHold.Value
         $script:S.TickerOrderMode=if($TickerOrderBox.SelectedIndex -eq 1){'Random'}else{'Sequential'}
         $script:S.TickerPauseOnHover=[bool]$PauseHoverCheck.Checked
-        $script:S.HistoryRecoveryEnabled=[bool]$RecoveryCheck.Checked
         $script:S.HistoryRecoveryCount=[int]$RecoveryCount.Value
         $script:S.TrayTickerEnabled=[bool]$TrayTickerCheck.Checked
         $script:S.TrayTickerMode='AutoDock'
@@ -8667,7 +7828,6 @@ function Show-Settings {
         $script:S.NotificationSoundEnabled=[bool]$SoundCheck.Checked
         $script:S.NotificationSoundType=$soundPairs[$SoundBox.SelectedIndex].K
         $script:S.DetailPopupEnabled=[bool]$DetailCheck.Checked
-        $script:S.NativeToastEnabled=[bool]$NativeCheck.Checked
         $script:S.KeywordFilterEnabled=[bool]$KeywordCheck.Checked
         $script:S.AlertKeywords=[string]$KeywordBox.Text
 
@@ -8679,9 +7839,6 @@ function Show-Settings {
             if([bool]$script:S.TrayTickerEnabled){ Show-TickerMiniWindow }
             else { Hide-TickerMiniWindow }
         }
-        $script:HistoryRecoveryStarted=$false
-        Stop-HistoryRecovery 'settings-changed'
-        if($script:WebView2Connected){ Start-HistoryRecovery }
         Layout-MainResizeZones
         Save-Settings
         Close-DetailImmediate
@@ -8756,9 +7913,9 @@ $Body.Add_Navigating({
 $Form.Add_SizeChanged({
     Apply-ResponsiveLayout
     Layout-MainResizeZones
-    Save-Settings
+    Schedule-SettingsSave 700
 })
-$Form.Add_Move({ Save-Settings })
+$Form.Add_Move({ Schedule-SettingsSave 700 })
 
 $Form.Add_FormClosing({
     param($s,$e)
@@ -8781,10 +7938,7 @@ $MenuToggle.Add_Click({ Toggle-Window })
 $MenuOpen.Add_Click({ Open-NonoConnection })
 $MenuTop.Add_Click({ Toggle-Top })
 $MenuCfg.Add_Click({ Invoke-ShowSettingsSafe })
-$MenuRead.Add_Click({
-    if([bool]$script:S.BrowserBridgeEnabled){ Poll-BrowserBridge }
-    else { [void](Read-WebViewLatest $false) }
-})
+$MenuRead.Add_Click({ [void](Read-WebViewLatest $false) })
 $MenuHistory.Add_Click({ Show-HistoryBoard })
 $MenuTickerOnly.Add_Click({ if($script:TickerMiniActive){Hide-TickerMiniWindow}else{$Form.Hide();Show-TickerMiniWindow} })
 $MenuDiag.Add_Click({ Show-NonoDiagnostics })
@@ -8792,45 +7946,31 @@ $MenuUpdateCheck.Add_Click({Invoke-NonoUpdateCheck $false})
 $MenuUpdateAuto.Add_Click({$script:S.AutoUpdateCheck=[bool]$MenuUpdateAuto.Checked;Save-Settings})
 $MenuUpdateServer.Add_Click({Set-NonoUpdateServer})
 $MenuPool.Add_Click({ Show-TickerPoolPreview })
-$MenuProfileHomeSave.Add_Click({ Save-NonoLayoutProfile '집' })
-$MenuProfileHomeApply.Add_Click({ Apply-NonoLayoutProfile '집' })
-$MenuProfileOfficeSave.Add_Click({ Save-NonoLayoutProfile '회사' })
-$MenuProfileOfficeApply.Add_Click({ Apply-NonoLayoutProfile '회사' })
-$MenuBackupNow.Add_Click({ [void](New-NonoBackup $false) })
-$MenuRestoreLatest.Add_Click({ Restore-LatestNonoBackup })
 $MenuOffice.Add_Click({ Start-WebView2LoginHelper })
 $MenuExit.Add_Click({ Exit-NonoWidget })
 
-# v0.3.17 always runs independently through WebView2.
-# If authentication is needed, run the separate v0.3.0-derived clean login TEST.
-$script:S.BrowserBridgeEnabled=$false
+# WebView2 is the only collection path.
 try { Save-Settings } catch {}
-try { Stop-BrowserBridge } catch {}
-try { Stop-NonoServer } catch {}
 Initialize-WebView2Bridge $false
 Update-Connection
 
 $Timer=New-Object System.Windows.Forms.Timer
 $script:MainTimer=$Timer
-$Timer.Interval=1000
+$Timer.Interval=3000
 $Timer.Add_Tick({
     Apply-CleanLoginProfileIfReady
     Check-LoginHelperFailure
-
-    # Pseudo-docking never parents or owns the ticker to Explorer. There is
-    # no taskbar z-order watchdog here by design.
-
-    $script:BrowserBridgeTick++
-    Load-Status
     Update-Connection
 
-    # MutationObserver remains the fast path. This low-frequency watchdog
-    # recovers messages missed after SPA navigation, transient script errors or
-    # long Work responses. A busy guard prevents overlapping reads.
-    $script:WebViewWatchdogTick++
-    if($script:WebViewWatchdogTick -ge 15){
-        $script:WebViewWatchdogTick=0
-        if($script:WebView2Ready -and $script:WebView2BaselineReady -and -not $script:WebViewReadBusy){
+    # MutationObserver is the fast path. The cheap heartbeat proves the observer
+    # is alive; full DOM extraction runs only after the heartbeat becomes stale.
+    try{
+        $now=Get-Date
+        $heartbeatAge=if($script:WebViewObserverHeartbeatAt -eq [datetime]::MinValue){999999}else{($now-$script:WebViewObserverHeartbeatAt).TotalSeconds}
+        $watchdogAge=if($script:LastWebViewWatchdogAt -eq [datetime]::MinValue){999999}else{($now-$script:LastWebViewWatchdogAt).TotalSeconds}
+        $needsWatchdog=(-not $script:WebViewObserverInstalled -or $heartbeatAge -gt 100)
+        if($needsWatchdog -and $watchdogAge -ge 45 -and $script:WebView2Ready -and $script:WebView2BaselineReady -and -not $script:WebViewReadBusy){
+            $script:LastWebViewWatchdogAt=$now
             $target=$false
             try{$target=Is-NonoTargetUrl ([string]$script:WebView.Source.AbsoluteUri)}catch{}
             if($target){
@@ -8838,22 +7978,18 @@ $Timer.Add_Tick({
                 try{
                     if(Read-WebViewLatest $true 6000){
                         $script:WebViewWatchdogFailures=0
+                        $script:WebViewObserverInstalled=$false
+                        Install-WebViewObserver
                     }else{
                         $script:WebViewWatchdogFailures++
                     }
                 }catch{
                     $script:WebViewWatchdogFailures++
-                    Log ('WebView2 watchdog read failed: '+$_.Exception.Message)
+                    Log ('adaptive WebView2 watchdog failed: '+$_.Exception.Message)
                 }finally{$script:WebViewReadBusy=$false}
-                if($script:WebViewWatchdogFailures -ge 2){
-                    $script:WebViewWatchdogFailures=0
-                    $script:WebViewObserverInstalled=$false
-                    Install-WebViewObserver
-                    Log 'WebView2 watchdog reinstalled observer'
-                }
             }
         }
-    }
+    }catch{}
 
     if(Test-Path $ShowFlagPath){
         try { Remove-Item $ShowFlagPath -Force -ErrorAction SilentlyContinue } catch {}
@@ -8882,11 +8018,6 @@ $UpdateTimer.Add_Tick({
     }catch{}
 })
 $UpdateTimer.Start()
-
-if(Test-Path $StatusPath){
-    $script:LastStatusStamp=[datetime]::MinValue
-    Load-Status
-}
 
 Apply-Theme
 Update-Connection

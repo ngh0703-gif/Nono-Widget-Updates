@@ -112,8 +112,8 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("Never parent/own it to Explorer", SOURCE)
         auto = re.search(r"function Update-TickerAutoDockState.*?function Reset-TickerMiniDefaultSize", SOURCE, re.S)
         self.assertIsNotNone(auto)
-        self.assertNotIn("SetTaskbarOwner", auto.group(0))
-        self.assertNotIn("AttachToTaskbar", auto.group(0))
+        self.assertNotIn("SetTaskbarOwner", SOURCE)
+        self.assertNotIn("AttachToTaskbar", SOURCE)
         self.assertIn("($Task.Height-$h)/2.0", SOURCE)
         self.assertIn("($Task.Width-$w)/2.0", SOURCE)
 
@@ -127,7 +127,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("$historyState=[pscustomobject]@{Loading=$false;LastPath=''}", SOURCE)
 
     def test_notification_uses_message_identity_and_watchdog(self):
-        for token in ("data-message-id", "messageTimestamp", "Get-NonoEventKey", "Test-AndRememberNonoEvent", "WebViewWatchdogTick"):
+        for token in ("data-message-id", "messageTimestamp", "Get-NonoEventKey", "Test-AndRememberNonoEvent", "WebViewObserverHeartbeatAt"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("$isActuallyNew = ($newRaw -ne $script:LastRaw)", SOURCE)
 
@@ -192,6 +192,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$settingsFooter=New-Object System.Windows.Forms.Panel", SOURCE)
         self.assertIn("$settingsFooter.Dock=[System.Windows.Forms.DockStyle]::Bottom", SOURCE)
         self.assertIn("$settingsFooter.Height=64", SOURCE)
+        self.assertIn("$settingsScroll.AutoScrollMargin=New-Object System.Drawing.Size(0,40)", SOURCE)
         self.assertIn("$settingsFooter.Controls.Add($Buttons)", SOURCE)
         self.assertIn("$Cancel.Text='취소'; $Cancel.Width=88; $Cancel.Height=34", SOURCE)
         self.assertIn("$Apply.Text='적용'; $Apply.Width=88; $Apply.Height=34", SOURCE)
@@ -353,7 +354,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.3.5'", SOURCE)
+        self.assertIn("Trace 'START 1.3.6'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -365,19 +366,19 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("collisionFrame", SOURCE)
         self.assertNotIn("bx+=deficit", SOURCE)
 
-    def test_v11_convenience_tools_present(self):
+    def test_v136_retired_convenience_and_bridge_code_is_gone(self):
+        for token in (
+            "function Save-NonoLayoutProfile", "function Apply-NonoLayoutProfile",
+            "function New-NonoBackup", "function Restore-LatestNonoBackup",
+            "BrowserBridgeEnabled", "function Poll-BrowserBridge",
+            "function Show-NativeToast", "NativeToastEnabled",
+        ):
+            self.assertNotIn(token, SOURCE)
+        self.assertNotIn("집 / 회사 프로필", SOURCE)
+        self.assertNotIn("백업 / 복구", SOURCE)
         self.assertIn("function Show-NonoDiagnostics", SOURCE)
-        self.assertIn("function Show-TickerPoolPreview", SOURCE)
-        self.assertIn("function Save-NonoLayoutProfile", SOURCE)
-        self.assertIn("function Apply-NonoLayoutProfile", SOURCE)
-        self.assertIn("function New-NonoBackup", SOURCE)
-        self.assertIn("function Restore-LatestNonoBackup", SOURCE)
-        self.assertIn("진단 상태", SOURCE)
-        self.assertIn("전광판 후보 미리보기", SOURCE)
         self.assertIn("노노 전광판 후보 관리", SOURCE)
-        self.assertIn("선택 브리핑 반전", SOURCE)
-        self.assertIn("집 / 회사 프로필", SOURCE)
-        self.assertIn("백업 / 복구", SOURCE)
+
 
     def test_v11_diagnostics_tracks_runtime_events(self):
         self.assertIn("$script:LastAcceptedAt=Get-Date", SOURCE)
@@ -439,6 +440,48 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$UpdateCheck.Text='업데이트 확인'", SOURCE)
         self.assertIn("$UpdateCheck.Add_Click({ Invoke-NonoUpdateCheck $false })", SOURCE)
 
+    def test_v136_ticker_handoff_preserves_playback_position(self):
+        for token in (
+            "function Capture-TickerPlaybackState", "function Get-TickerResumeJson",
+            "window.nonoGetState", "window.nonoFreeze",
+            "Capture-TickerPlaybackState $TickerBrowser",
+            "Capture-TickerPlaybackState $script:TickerMiniBrowser",
+            "resume.ax", "resume.aIdx", "TickerPlaybackStateJson",
+        ):
+            self.assertIn(token, SOURCE)
+
+    def test_v136_optimization_contract(self):
+        self.assertIn("$Timer.Interval=3000", SOURCE)
+        self.assertIn("WebViewObserverHeartbeatAt", SOURCE)
+        self.assertIn("setInterval(postHeartbeat,45000)", SOURCE)
+        self.assertIn("$heartbeatAge -gt 100", SOURCE)
+        self.assertIn("function Schedule-SettingsSave", SOURCE)
+        self.assertIn("Schedule-SettingsSave 700", SOURCE)
+        self.assertNotIn("$Form.Add_Move({ Save-Settings })", SOURCE)
+        self.assertNotIn("WebViewWatchdogTick", SOURCE)
+        self.assertNotIn("Load-Status", SOURCE)
+
+    def test_v136_history_recovery_is_manual_only(self):
+        self.assertNotIn("HistoryRecoveryEnabled", SOURCE)
+        self.assertIn("수동 복구 · 최근", SOURCE)
+        nav = re.search(r"add_NavigationCompleted.*?\$script:WebView2Ready", SOURCE, re.S)
+        self.assertIsNotNone(nav)
+        self.assertNotIn("Start-HistoryRecovery", nav.group(0))
+        self.assertIn("$RecoveryNow.Add_Click", SOURCE)
+
+    def test_v136_history_grid_uses_compact_status_symbols(self):
+        self.assertIn("elseif($wholeExcluded){'X'}", SOURCE)
+        self.assertIn("elseif($partsExcluded.Count -gt 0){'△'}", SOURCE)
+        self.assertIn("else{'O'}", SOURCE)
+        self.assertIn("$grid.Columns['ticker'].FillWeight=12", SOURCE)
+        self.assertIn("$grid.Columns['main'].FillWeight=12", SOURCE)
+
+    def test_v136_taskbar_icon_and_legacy_parenting_cleanup(self):
+        self.assertIn("SetCurrentProcessExplicitAppUserModelID", SOURCE)
+        self.assertIn("$bf.Icon=New-Object System.Drawing.Icon", SOURCE)
+        for token in ("SetParent(", "AttachToTaskbar", "DetachFromTaskbar", "ClearWindowOwner", "IsTaskbarChild"):
+            self.assertNotIn(token, SOURCE)
+
     def test_release_version_matches_windows_preflight_contract(self):
         app = re.search(r"\$script:AppVersion='([^']+)'", SOURCE)
         self.assertIsNotNone(app)
@@ -470,8 +513,9 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.3.5'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.3.6'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
+        self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)
         self.assertIn("AutoUpdateCheck", SOURCE)

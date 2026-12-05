@@ -4,14 +4,11 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $ErrorActionPreference='Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $InstallDir = Join-Path $env:LOCALAPPDATA 'NonoWidget'
-$ExtDir = Join-Path $InstallDir 'chrome_extension'
 $WebView2Dir = Join-Path $InstallDir 'WebView2'
 $WebView2ProfileDir = Join-Path $InstallDir 'WebView2Profile'
 $OldTestDir = Join-Path $env:LOCALAPPDATA 'NonoWebView2Test'
 $OldTestSdk = Join-Path $OldTestDir 'WebView2'
 $OldTestProfile = Join-Path $OldTestDir 'Profile'
-$OldTestLatest = Join-Path $OldTestDir 'latest.txt'
-$IntegratedLatest = Join-Path $InstallDir 'webview2_latest.txt'
 $CacheDir = Join-Path $InstallDir '_sdk_cache'
 New-Item -ItemType Directory -Path $InstallDir,$WebView2Dir,$CacheDir -Force | Out-Null
 $LogPath = Join-Path $InstallDir 'install.log'
@@ -32,7 +29,7 @@ function Die([string]$Message){
 }
 
 try {
-    Log 'install start 1.3.1 status-candidates-updater'
+    Log 'install start 1.3.6 status-candidates-updater'
 
     # TRANSACTIONAL PRE-FLIGHT: parse SOURCE scripts before touching the
     # currently installed working version. If this build has a syntax error,
@@ -40,8 +37,6 @@ try {
     $sourceParseTargets=@(
         (Join-Path $Root 'NonoWidget.ps1'),
         (Join-Path $Root 'RunWidget.ps1'),
-        (Join-Path $Root 'NonoServer.ps1'),
-        (Join-Path $Root 'RegisterToast.ps1'),
         (Join-Path $Root 'NonoWebView2Login.ps1'),
         (Join-Path $Root 'NonoUpdater.ps1'),
         (Join-Path $Root 'tests\TEST_TICKER_WINDOWS.ps1')
@@ -68,36 +63,25 @@ try {
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
       Where-Object {
         $_.ProcessId -ne $selfPid -and $_.CommandLine -and (
-          $_.CommandLine -match '(?i)(RunWidget|NonoWidget|NonoServer)\.ps1' -or
+          $_.CommandLine -match '(?i)(RunWidget|NonoWidget)\.ps1' -or
           $_.CommandLine -match '(?i)NonoWebView2Test\.ps1' -or
           $_.CommandLine -match '(?i)NonoWebView2Login\.ps1' -or
-          $_.CommandLine -match '(?i)NonoWidget\\(launch_widget|launch_server)\.vbs'
+          $_.CommandLine -match '(?i)NonoUpdater\.ps1' -or
+          $_.CommandLine -match '(?i)NonoWidget\\launch_widget\.vbs'
         )
       } | ForEach-Object {
         try { Log ("stopping PID="+$_.ProcessId); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
       }
     Start-Sleep -Milliseconds 800
 
-    # v0.3.6 could leave a dedicated Chrome/Edge bridge alive even after
-    # the widget was closed. Kill ONLY processes launched with NonoWidget's
-    # dedicated BrowserBridgeProfile, never the user's normal Chrome.
-    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-      Where-Object {
-        $_.Name -match '^(chrome|msedge)\.exe$' -and
-        $_.CommandLine -and
-        $_.CommandLine -match '(?i)NonoWidget\\BrowserBridgeProfile'
-      } | ForEach-Object {
-        try { Log ("stopping old bridge browser PID="+$_.ProcessId); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
-      }
-    Start-Sleep -Milliseconds 300
-
-    # Discard ONLY the broken v0.3.6 logged-out bridge clone. History and the
-    # working home WebView2 profile are intentionally preserved.
-    $oldBridge=Join-Path $InstallDir 'BrowserBridgeProfile'
-    if(Test-Path $oldBridge){ Remove-Item $oldBridge -Recurse -Force -ErrorAction SilentlyContinue }
-    foreach($f in 'browser_bridge_ready.flag','browser_bridge_clone_v037.flag','browser_bridge_profile_name.txt'){
-        Remove-Item (Join-Path $InstallDir $f) -Force -ErrorAction SilentlyContinue
+    # v1.3.6 removes retired bridge/server/toast assets from older installs.
+    foreach($retired in @('NonoServer.ps1','launch_server.vbs','RegisterToast.ps1','chrome_extension','BrowserBridgeProfile')){
+        $retiredPath=Join-Path $InstallDir $retired
+        try{
+            if(Test-Path $retiredPath){Remove-Item $retiredPath -Recurse -Force -ErrorAction SilentlyContinue}
+        }catch{}
     }
+
 
     # Remove old Nono startup links. v0.3.17 uses ONE widget process only.
     $startup=[Environment]::GetFolderPath('Startup')
@@ -105,43 +89,19 @@ try {
       Where-Object { $_.Name -match '(?i)Nono|노노' } |
       ForEach-Object { try { Remove-Item $_.FullName -Force } catch {} }
 
-    # v1.3.1: create a user-data backup before overwriting the installed core.
-    # This intentionally includes only settings/history/layout profiles, not large WebView2 caches.
-    try {
-        $BackupsDir=Join-Path $InstallDir 'backups'
-        New-Item -ItemType Directory -Path $BackupsDir -Force | Out-Null
-        $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
-        $stage=Join-Path $InstallDir ('_install_backup_'+$stamp)
-        New-Item -ItemType Directory -Path $stage -Force | Out-Null
-        $oldSettings=Join-Path $InstallDir 'settings.json'
-        $oldHistory=Join-Path $InstallDir 'history'
-        $oldProfiles=Join-Path $InstallDir 'profiles'
-        if(Test-Path $oldSettings){Copy-Item $oldSettings (Join-Path $stage 'settings.json') -Force}
-        if(Test-Path $oldHistory){Copy-Item $oldHistory (Join-Path $stage 'history') -Recurse -Force}
-        if(Test-Path $oldProfiles){Copy-Item $oldProfiles (Join-Path $stage 'profiles') -Recurse -Force}
-        if((Get-ChildItem $stage -Force -ErrorAction SilentlyContinue | Measure-Object).Count -gt 0){
-            $backupZip=Join-Path $BackupsDir ('NonoBackup_'+$stamp+'.zip')
-            Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $backupZip -Force
-            Log ('pre-install user backup created: '+$backupZip)
-            @(Get-ChildItem $BackupsDir -Filter 'NonoBackup_*.zip' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -Skip 10) | Remove-Item -Force -ErrorAction SilentlyContinue
-        }
-        Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-    } catch {
-        Log ('pre-install backup warning: '+$_.Exception.Message)
-    }
 
     # Keep a small rollback snapshot of the previous installed core.
-    $RollbackDir=Join-Path $InstallDir 'rollback_before_v031'
+    $RollbackDir=Join-Path $InstallDir 'rollback_before_v136'
     if(Test-Path $RollbackDir){ Remove-Item $RollbackDir -Recurse -Force -ErrorAction SilentlyContinue }
     New-Item -ItemType Directory -Path $RollbackDir -Force | Out-Null
-    foreach($old in 'NonoWidget.ps1','RunWidget.ps1','NonoServer.ps1','settings.json'){
+    foreach($old in 'NonoWidget.ps1','RunWidget.ps1','settings.json'){
         $oldPath=Join-Path $InstallDir $old
         if(Test-Path $oldPath){ Copy-Item $oldPath $RollbackDir -Force -ErrorAction SilentlyContinue }
     }
     Log 'rollback snapshot created'
 
     # Copy application files.
-    foreach($f in 'NonoWidget.ps1','RunWidget.ps1','NonoServer.ps1','NonoWebView2Login.ps1','NonoWebView2LoginLauncher.ps1','NonoUpdater.ps1','LOGIN_WEBVIEW2.vbs','LOGIN_WEBVIEW2_DIRECT.cmd','launch_widget.vbs','launch_server.vbs','nono.ico','nono.png','open_widget.vbs'){
+    foreach($f in 'NonoWidget.ps1','RunWidget.ps1','NonoWebView2Login.ps1','NonoWebView2LoginLauncher.ps1','NonoUpdater.ps1','LOGIN_WEBVIEW2.vbs','LOGIN_WEBVIEW2_DIRECT.cmd','launch_widget.vbs','nono.ico','nono.png','open_widget.vbs'){
         Copy-Item (Join-Path $Root $f) $InstallDir -Force
     }
 
@@ -149,9 +109,6 @@ try {
     if(Test-Path $SoundDir){ Remove-Item $SoundDir -Recurse -Force }
     Copy-Item (Join-Path $Root 'sounds') $SoundDir -Recurse -Force
 
-    # Keep Chrome extension/server as an emergency backup, but do NOT auto-start them.
-    if(Test-Path $ExtDir){ Remove-Item $ExtDir -Recurse -Force }
-    Copy-Item (Join-Path $Root 'chrome_extension') $ExtDir -Recurse -Force
 
     # Reuse the SDK downloaded by the successful v0.3.0 test when available.
     $sdkNames=@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')
@@ -208,26 +165,14 @@ try {
     }
     if(-not (Test-Path $WebView2ProfileDir)){ New-Item -ItemType Directory -Path $WebView2ProfileDir -Force | Out-Null }
 
-    # Reuse the latest text captured by the successful v0.3.0 test as an
-    # immediate startup cache. Live WebView2 sync will replace it shortly.
-    if(-not (Test-Path $IntegratedLatest) -and (Test-Path $OldTestLatest)){
-        try {
-            Copy-Item $OldTestLatest $IntegratedLatest -Force
-            Log 'migrated latest answer cache from v0.3.0 test'
-        } catch {
-            Log ('latest cache migration warning: '+$_.Exception.Message)
-        }
-    }
 
     # PRE-FLIGHT: real Windows PowerShell parser before launch.
     $parseTargets=@(
         (Join-Path $InstallDir 'NonoWidget.ps1'),
         (Join-Path $InstallDir 'RunWidget.ps1'),
-        (Join-Path $InstallDir 'NonoServer.ps1'),
         (Join-Path $InstallDir 'NonoWebView2Login.ps1'),
         (Join-Path $InstallDir 'NonoWebView2LoginLauncher.ps1'),
         (Join-Path $InstallDir 'NonoUpdater.ps1'),
-        (Join-Path $Root 'RegisterToast.ps1')
     )
     foreach($parseTarget in $parseTargets){
         $tokens=$null; $parseErrors=$null
@@ -238,9 +183,6 @@ try {
         }
         Log ('syntax check OK: '+$parseTarget)
     }
-
-    & (Join-Path $Root 'RegisterToast.ps1') -InstallDir $InstallDir
-    Log 'toast registration OK'
 
     # Single startup entry: WebView2 is inside the widget process.
     $wsh=New-Object -ComObject WScript.Shell
@@ -258,16 +200,10 @@ try {
     $running=@(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine -match '(?i)(RunWidget|NonoWidget)\.ps1' })
     if($running.Count -gt 1){ throw "중복 위젯 프로세스 감지: $($running.Count)개" }
 
-    Log 'install completed 1.3.1'
+    Log 'install completed 1.3.6'
     [System.Windows.Forms.MessageBox]::Show(
-        "노노 위젯 v1.3.1 설치 완료.`r`n`r`n" +
-        "회사컴 로그인 테스트:`r`n" +
-        "1. 노노 열기 → [어제 테스트판 로그인]`r`n" +
-        "2. 반드시 별도 창 '노노 깨끗한 WebView2 로그인 테스트 v0.3.17'이 떠야 함`r`n" +
-        "3. 그 별도 창 안에서 Google 로그인`r`n" +
-        "4. 로그인 후 [로그인 적용 → 메인 위젯 연결]`r`n`r`n" +
-        "이번 버전은 로그인 테스트가 실패해도 메인 위젯을 자동 재실행하지 않습니다.",
-        '노노 위젯 v1.3.1'
+        "노노 위젯 v1.3.6 설치 완료.`r`n`r`n설정과 저장 브리핑은 그대로 유지됩니다.",
+        '노노 위젯 v1.3.6'
     ) | Out-Null
     exit 0
 } catch {

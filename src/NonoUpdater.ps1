@@ -24,11 +24,11 @@ try{
     $installer=Get-ChildItem $tmp -Recurse -Filter 'install.ps1' -File | Select-Object -First 1
     if($null -eq $installer){throw '업데이트 패키지 안에 install.ps1이 없습니다.'}
     LogU ('running installer '+$installer.FullName)
-    $proc=Start-Process powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',$installer.FullName) -Wait -PassThru
-    if($proc.ExitCode -ne 0){throw "설치기가 종료 코드 $($proc.ExitCode)로 실패했습니다."}
-    try{Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue}catch{}
-    try{Remove-Item $Package -Force -ErrorAction SilentlyContinue}catch{}
-    LogU 'update helper completed'
+    # Hand off the installer and exit. Older builds waited for the child
+    # PowerShell and could leave one updater process resident after every update.
+    Start-Process powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',$installer.FullName) -WindowStyle Hidden | Out-Null
+    LogU 'installer handed off; updater exiting without wait'
+    exit 0
 }catch{
     FailU ('자동 업데이트 실패: '+$_.Exception.Message)
 }

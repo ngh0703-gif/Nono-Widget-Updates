@@ -71,7 +71,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
 # to the taskbar. Production must never parent or own it to Shell_TrayWnd.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Update-TickerAutoDockState'){throw 'AutoDock state handler missing'}
-if($sourceText -match '\[NonoNative\]::AttachToTaskbar\('){throw 'Production must not parent ticker into Shell_TrayWnd'}
+if($sourceText -match 'AttachToTaskbar|DetachFromTaskbar|SetParent\(|ClearWindowOwner|IsTaskbarChild'){throw 'Legacy Shell_TrayWnd parenting code remains'}
 if($sourceText -notmatch 'TrayTickerDocked'){throw 'Docked state persistence missing'}
 if($sourceText -notmatch '\$script:BriefingSummaryPartLimit=5'){throw 'Five-part briefing summary limit missing'}
 if($sourceText -match 'Count -ge 4' -or $sourceText -match 'Count -lt 4' -or $sourceText -match 'nonEmptyIndex -lt 4'){throw 'Legacy four-part summary limit remains'}
@@ -101,7 +101,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.3\.5'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.3\.6'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -111,7 +111,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.3\.5'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.3\.6'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
@@ -121,6 +121,15 @@ if($hideFn.Groups['b'].Value -notmatch 'Tray button hides only the main board'){
 if($sourceText -notmatch 'RowStyle\(\[System\.Windows\.Forms\.SizeType\]::Percent,100\)'){throw 'Floating ticker 100% row layout missing'}
 if($sourceText -notmatch 'settingsWA\.Height-24'){throw 'Settings window work-area height clamp missing'}
 if($sourceText -notmatch '\$settingsFooter\.Controls\.Add\(\$Buttons\)'){throw 'Fixed settings footer host missing'}
+if($sourceText -notmatch 'function Capture-TickerPlaybackState' -or $sourceText -notmatch 'window\.nonoGetState'){throw 'Ticker playback handoff missing'}
+if($sourceText -notmatch '\$Timer\.Interval=3000'){throw 'Optimized main timer interval missing'}
+if($sourceText -notmatch 'WebViewObserverHeartbeatAt'){throw 'Adaptive observer heartbeat missing'}
+if($sourceText -notmatch 'function Schedule-SettingsSave'){throw 'Debounced settings save missing'}
+if($sourceText -match 'BrowserBridgeEnabled|NativeToastEnabled|HistoryRecoveryEnabled'){throw 'Retired settings remain'}
+if($sourceText -match 'function New-NonoBackup|function Save-NonoLayoutProfile|function Show-NativeToast'){throw 'Retired feature code remains'}
+if($sourceText -notmatch "elseif\(\$wholeExcluded\)\{'X'\}" -or $sourceText -notmatch "'△'"){throw 'Compact O/X history status missing'}
+if($sourceText -notmatch 'SetCurrentProcessExplicitAppUserModelID'){throw 'Nono taskbar AppID missing'}
+if($sourceText -notmatch '\$settingsScroll\.AutoScrollMargin=New-Object System\.Drawing\.Size\(0,40\)'){throw 'Settings scroll bottom breathing room missing'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 $autoDockFn=[regex]::Match($sourceText,'function Update-TickerAutoDockState\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -match 'SetTaskbarOwner|AttachToTaskbar'){throw 'AutoDock must not bind to Shell_TrayWnd'}
