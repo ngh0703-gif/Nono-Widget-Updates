@@ -280,10 +280,10 @@ try{
   $partPath=[string]$grid.Rows[0].Tag
   Set-HistoryTickerExcludedParts $partPath @(2)
   [void](Fill-HistoryBoardGrid $grid 'UI-7' $null)
-  if([string]$grid.Rows[0].Cells['ticker'].Value -ne '부분'){throw 'History UI part selection state not refreshed'}
+  if([string]$grid.Rows[0].Cells['ticker'].Value -ne '△'){throw 'History UI part selection state not refreshed'}
 Set-HistoryMainExcluded $partPath $true
 [void](Fill-HistoryBoardGrid $grid 'UI-7' $null)
-if([string]$grid.Rows[0].Cells['main'].Value -ne '숨김'){throw 'History UI main status-board hidden state not refreshed'}
+if([string]$grid.Rows[0].Cells['main'].Value -ne 'X'){throw 'History UI main status-board hidden state not refreshed'}
 $latest=Get-LatestActiveBriefingRecord
 if($null -eq $latest -or [string]$latest.Path -eq [string]$partPath){throw 'Main status-board fallback did not skip hidden briefing'}
   Remove-Item -LiteralPath $partPath -Force
