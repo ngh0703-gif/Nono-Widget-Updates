@@ -101,7 +101,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.3\.8'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.3\.9'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -111,7 +111,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.3\.8'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.3\.9'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
@@ -141,6 +141,13 @@ if($sourceText -notmatch 'HistoryBoardSplitDistance' -or $sourceText -notmatch '
 if($sourceText -notmatch '\$grid\.AllowUserToOrderColumns=\$true'){throw 'History column order customization missing'}
 if($sourceText -notmatch '\$dlg\.Add_ResizeEnd\(\$scheduleHistoryLayoutSave\)'){throw 'History size persistence event missing'}
 if($sourceText -notmatch '\$grid\.Add_ColumnWidthChanged\(\$scheduleHistoryLayoutSave\)'){throw 'History column width persistence event missing'}
+if($sourceText -notmatch '\$HistoryLayoutPath = Join-Path \$AppDir ''history_layout\.json'''){throw 'Dedicated history layout file missing'}
+if($sourceText -notmatch 'function Save-HistoryBoardLayout'){throw 'Dedicated history layout saver missing'}
+if($sourceText -notmatch '\$recover\.Text=''누락 복구'''){throw 'History-board recovery button missing'}
+if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History recovery completion refresh hook missing'}
+if($sourceText -notmatch 'Xaml_WindowedPopupClass' -or $sourceText -notmatch 'NotifyIconOverflowWindow'){throw 'Taskbar overflow popup detection missing'}
+if($sourceText -notmatch 'ScheduleTaskbarReassert\(form, 180\)'){throw 'Delayed taskbar reassert after overflow close missing'}
+if($sourceText -notmatch 'TaskbarOverflowOpen = true'){throw 'Taskbar overflow open-state guard missing'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 $autoDockFn=[regex]::Match($sourceText,'function Update-TickerAutoDockState\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -match 'SetTaskbarOwner|AttachToTaskbar'){throw 'AutoDock must not bind to Shell_TrayWnd'}

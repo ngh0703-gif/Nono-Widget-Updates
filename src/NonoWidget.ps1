@@ -124,6 +124,12 @@ public static class NonoNative
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
 
@@ -195,11 +201,72 @@ public static class NonoNative
     private const uint EVENT_OBJECT_REORDER = 0x8004;
     private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     private const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+    private const uint GW_OWNER = 4;
 
     private static IntPtr TaskbarWinEventHook = IntPtr.Zero;
     private static IntPtr ForegroundWinEventHook = IntPtr.Zero;
     private static WinEventDelegate TaskbarWinEventCallback = null;
     private static WeakReference TaskbarTickerForm = null;
+    private static bool TaskbarOverflowOpen = false;
+    private static System.Windows.Forms.Timer TaskbarReassertTimer = null;
+
+    private static string GetWindowClass(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return String.Empty;
+        var sb = new System.Text.StringBuilder(256);
+        return GetClassName(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : String.Empty;
+    }
+
+    private static bool IsTaskbarOverflowPopup(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        string cls = GetWindowClass(hwnd);
+        if (String.Equals(cls, "NotifyIconOverflowWindow", StringComparison.Ordinal)) return true;
+        if (!String.Equals(cls, "Xaml_WindowedPopupClass", StringComparison.Ordinal)) return false;
+
+        IntPtr tray = FindWindow("Shell_TrayWnd", null);
+        if (tray == IntPtr.Zero) return false;
+        IntPtr owner = GetWindow(hwnd, GW_OWNER);
+        return owner == tray;
+    }
+
+    private static void ScheduleTaskbarReassert(Form form, int delayMs)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
+        try
+        {
+            form.BeginInvoke((MethodInvoker)delegate
+            {
+                try
+                {
+                    if (form.IsDisposed || !form.IsHandleCreated || !form.Visible) return;
+                    if (TaskbarReassertTimer != null)
+                    {
+                        try { TaskbarReassertTimer.Stop(); TaskbarReassertTimer.Dispose(); } catch { }
+                        TaskbarReassertTimer = null;
+                    }
+                    var timer = new System.Windows.Forms.Timer();
+                    timer.Interval = Math.Max(40, delayMs);
+                    TaskbarReassertTimer = timer;
+                    timer.Tick += delegate
+                    {
+                        try
+                        {
+                            timer.Stop();
+                            timer.Dispose();
+                            if (Object.ReferenceEquals(TaskbarReassertTimer, timer)) TaskbarReassertTimer = null;
+                            if (!TaskbarOverflowOpen && form != null && !form.IsDisposed && form.IsHandleCreated && form.Visible)
+                                ReassertTopMostNoActivate(form);
+                        }
+                        catch { }
+                    };
+                    timer.Start();
+                }
+                catch { }
+            });
+        }
+        catch { }
+    }
 
     private static void OnTaskbarWinEvent(
         IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
@@ -209,18 +276,36 @@ public static class NonoNative
         if (wr == null || !wr.IsAlive) return;
         Form form = wr.Target as Form;
         if (form == null || form.IsDisposed || !form.IsHandleCreated || !form.Visible) return;
+
         try
         {
-            form.BeginInvoke((MethodInvoker)delegate
+            if (eventType == EVENT_OBJECT_SHOW && IsTaskbarOverflowPopup(hwnd))
             {
-                try
-                {
-                    if (form.IsDisposed || !form.IsHandleCreated || !form.Visible) return;
-                    if (TaskbarWinEventHook == IntPtr.Zero && ForegroundWinEventHook == IntPtr.Zero) return;
-                    ReassertTopMostNoActivate(form);
-                }
-                catch { }
-            });
+                TaskbarOverflowOpen = true;
+                return; // Let the shell popup render without fighting it.
+            }
+
+            if (eventType == EVENT_OBJECT_HIDE && IsTaskbarOverflowPopup(hwnd))
+            {
+                TaskbarOverflowOpen = false;
+                // Explorer can do one more z-order pass after the popup's HIDE
+                // event. Reassert once after that pass instead of polling.
+                ScheduleTaskbarReassert(form, 180);
+                return;
+            }
+
+            if (TaskbarOverflowOpen) return;
+
+            if (eventType == EVENT_SYSTEM_FOREGROUND)
+            {
+                ScheduleTaskbarReassert(form, 60);
+                return;
+            }
+
+            // Shell reorder events are useful for Explorer/taskbar rebuilds, but
+            // a short delay avoids the old flicker loop.
+            if (eventType == EVENT_OBJECT_REORDER)
+                ScheduleTaskbarReassert(form, 100);
         }
         catch { }
     }
@@ -235,6 +320,7 @@ public static class NonoNative
         GetWindowThreadProcessId(tray, out shellPid);
         if (shellPid == 0) return false;
         TaskbarTickerForm = new WeakReference(form);
+        TaskbarOverflowOpen = false;
         TaskbarWinEventCallback = new WinEventDelegate(OnTaskbarWinEvent);
         TaskbarWinEventHook = SetWinEventHook(
             EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER,
@@ -261,6 +347,17 @@ public static class NonoNative
         }
         TaskbarTickerForm = null;
         TaskbarWinEventCallback = null;
+        TaskbarOverflowOpen = false;
+        try
+        {
+            if (TaskbarReassertTimer != null)
+            {
+                TaskbarReassertTimer.Stop();
+                TaskbarReassertTimer.Dispose();
+                TaskbarReassertTimer = null;
+            }
+        }
+        catch { }
     }
 
 
@@ -319,6 +416,7 @@ $WebViewLoginProfileDir = Join-Path $AppDir 'WebView2LoginProfile'
 $WebViewLoginApplyFlag = Join-Path $AppDir 'webview2_login_apply.flag'
 $WebViewLoginBackupDir = Join-Path $AppDir 'WebView2Profile_before_v0310_login'
 $HistoryDir = Join-Path $AppDir 'history'
+$HistoryLayoutPath = Join-Path $AppDir 'history_layout.json'
 New-Item -ItemType Directory -Path $AppDir,$HistoryDir -Force | Out-Null
 
 # Single instance. A second launch only asks the first instance to show itself,
@@ -347,8 +445,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.3.8'
-$script:AppVersion='1.3.8'
+Trace 'START 1.3.9'
+$script:AppVersion='1.3.9'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -522,6 +620,7 @@ $script:HistoryRecoveryNoMoveRounds = 0
 $script:HistoryRecoveryLastScrollChanged = 1
 $script:HistoryRecoveryLastScrollClicked = ''
 $script:HistoryRecoveryTarget = 1
+$script:HistoryRecoveryCompletionCallback = $null
 $script:TickerMiniForm = $null
 $script:TickerMiniBrowser = $null
 $script:TickerMiniDrag = $null
@@ -1096,6 +1195,7 @@ function Stop-HistoryRecovery([string]$Reason='done') {
         }
     } catch {}
     Log ("history recovery stopped reason=" + $Reason + " seen=" + $script:HistoryRecoverySeen.Count + " scrolls=" + $script:HistoryRecoveryScrolls)
+    $script:HistoryRecoveryStarted=$false
     $runTarget=[Math]::Max(1,[Math]::Min(50,[int]$script:HistoryRecoveryTarget))
     if($script:HistoryRecoverySeen.Count -ge $runTarget){
         Set-HistoryRecoveryStatus ("복구 완료 " + $script:HistoryRecoverySeen.Count + "/" + $runTarget)
@@ -1113,6 +1213,12 @@ function Stop-HistoryRecovery([string]$Reason='done') {
                 Install-WebViewObserver
             }
         } catch {}
+
+        try{
+            $cb=$script:HistoryRecoveryCompletionCallback
+            $script:HistoryRecoveryCompletionCallback=$null
+            if($null -ne $cb){& $cb $Reason $script:HistoryRecoverySeen.Count $runTarget}
+        }catch{Log ('history recovery completion callback failed: '+$_.Exception.Message)}
     }
 }
 
@@ -4168,6 +4274,71 @@ function Fill-HistoryBoardGrid([System.Windows.Forms.DataGridView]$Grid,[string]
     return [pscustomobject]@{StoredCount=$ordered.Count;UniqueCount=$displayRecords.Count;DisplayedCount=$Grid.Rows.Count;RegularCount=$regularCount}
 }
 
+function Load-HistoryBoardLayout {
+    $fallback=[pscustomobject]@{
+        Width=[int]$script:S.HistoryBoardWidth
+        Height=[int]$script:S.HistoryBoardHeight
+        X=[int]$script:S.HistoryBoardX
+        Y=[int]$script:S.HistoryBoardY
+        Maximized=[bool]$script:S.HistoryBoardMaximized
+        SplitDistance=[int]$script:S.HistoryBoardSplitDistance
+        ColumnWeights=[string]$script:S.HistoryBoardColumnWeights
+        ColumnOrder=[string]$script:S.HistoryBoardColumnOrder
+    }
+    try{
+        if(Test-Path -LiteralPath $HistoryLayoutPath){
+            $r=Get-Content -LiteralPath $HistoryLayoutPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach($n in @('Width','Height','X','Y','Maximized','SplitDistance','ColumnWeights','ColumnOrder')){
+                if($null -ne $r.$n){$fallback.$n=$r.$n}
+            }
+        }
+    }catch{Log ('history layout load failed: '+$_.Exception.Message)}
+    return $fallback
+}
+
+function Save-HistoryBoardLayout($Dlg,$Split,$Grid) {
+    try{
+        if($null -eq $Dlg -or $Dlg.IsDisposed){return}
+        $bounds=if($Dlg.WindowState -eq [System.Windows.Forms.FormWindowState]::Normal){$Dlg.Bounds}else{$Dlg.RestoreBounds}
+        if($bounds.Width -lt 840 -or $bounds.Height -lt 540){return}
+
+        $weights=New-Object System.Collections.Generic.List[string]
+        foreach($name in @('date','time','title','ticker','main')){
+            $v=[double]$Grid.Columns[$name].FillWeight
+            $weights.Add($v.ToString('0.###',[System.Globalization.CultureInfo]::InvariantCulture))
+        }
+        $orderedCols=@($Grid.Columns | Sort-Object DisplayIndex)
+        $order=New-Object System.Collections.Generic.List[string]
+        foreach($col in $orderedCols){$order.Add([string]$col.Name)}
+
+        $layout=[ordered]@{
+            Width=[int]$bounds.Width
+            Height=[int]$bounds.Height
+            X=[int]$bounds.Left
+            Y=[int]$bounds.Top
+            Maximized=($Dlg.WindowState -eq [System.Windows.Forms.FormWindowState]::Maximized)
+            SplitDistance=[int]$Split.SplitterDistance
+            ColumnWeights=($weights.ToArray() -join ',')
+            ColumnOrder=($order.ToArray() -join ',')
+        }
+
+        # Keep main settings in sync, but history_layout.json is the authoritative
+        # board-layout store so later main-window saves cannot reset it.
+        $script:S.HistoryBoardWidth=[int]$layout.Width
+        $script:S.HistoryBoardHeight=[int]$layout.Height
+        $script:S.HistoryBoardX=[int]$layout.X
+        $script:S.HistoryBoardY=[int]$layout.Y
+        $script:S.HistoryBoardMaximized=[bool]$layout.Maximized
+        $script:S.HistoryBoardSplitDistance=[int]$layout.SplitDistance
+        $script:S.HistoryBoardColumnWeights=[string]$layout.ColumnWeights
+        $script:S.HistoryBoardColumnOrder=[string]$layout.ColumnOrder
+
+        $tmp=$HistoryLayoutPath+'.tmp'
+        $layout | ConvertTo-Json | Set-Content -LiteralPath $tmp -Encoding UTF8
+        Move-Item -LiteralPath $tmp -Destination $HistoryLayoutPath -Force
+    }catch{Log ('history layout save failed: '+$_.Exception.Message)}
+}
+
 function Show-HistoryBoard([string]$SelectPath='') {
     if([string]::IsNullOrWhiteSpace($SelectPath)){
         try{
@@ -4177,23 +4348,24 @@ function Show-HistoryBoard([string]$SelectPath='') {
     }
     $t=Current-Theme
     $accent=C (Get-AccentHex)
+    $historyLayout=Load-HistoryBoardLayout
 
     $dlg=New-Object System.Windows.Forms.Form
     $dlg.Text='노노 브리핑 모아보기'
     $dlg.StartPosition=[System.Windows.Forms.FormStartPosition]::CenterParent
     $dlg.Size=[System.Drawing.Size]::new(
-        [Math]::Max(840,[Math]::Min(1800,[int]$script:S.HistoryBoardWidth)),
-        [Math]::Max(540,[Math]::Min(1200,[int]$script:S.HistoryBoardHeight))
+        [Math]::Max(840,[Math]::Min(1800,[int]$historyLayout.Width)),
+        [Math]::Max(540,[Math]::Min(1200,[int]$historyLayout.Height))
     )
     $dlg.MinimumSize=New-Object System.Drawing.Size(840,540)
     try{
-        if([bool]$script:S.HistoryBoardMaximized){
+        if([bool]$historyLayout.Maximized){
             $dlg.WindowState=[System.Windows.Forms.FormWindowState]::Maximized
         }
     }catch{}
     try{
-        $hx=[int]$script:S.HistoryBoardX
-        $hy=[int]$script:S.HistoryBoardY
+        $hx=[int]$historyLayout.X
+        $hy=[int]$historyLayout.Y
         if($hx -ge 0 -and $hy -ge 0){
             $pt=[System.Drawing.Point]::new($hx,$hy)
             $scr=[System.Windows.Forms.Screen]::FromPoint($pt)
@@ -4271,12 +4443,13 @@ function Show-HistoryBoard([string]$SelectPath='') {
     # 검색/버튼
     $top=New-Object System.Windows.Forms.TableLayoutPanel
     $top.Dock=[System.Windows.Forms.DockStyle]::Fill
-    $top.ColumnCount=8
+    $top.ColumnCount=9
     $top.Margin=0
     $top.Padding=New-Object System.Windows.Forms.Padding(7,5,7,5)
     $top.BackColor=C $t.Foot
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,84)))
+    [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,92)))
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,84)))
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,96)))
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,120)))
@@ -4303,11 +4476,12 @@ function Show-HistoryBoard([string]$SelectPath='') {
     }
 
     $refresh=New-Object System.Windows.Forms.Button;$refresh.Text='새로고침';Style-HistoryButton $refresh;$top.Controls.Add($refresh,1,0)
-    $folder=New-Object System.Windows.Forms.Button;$folder.Text='저장 폴더';Style-HistoryButton $folder;$top.Controls.Add($folder,2,0)
-    $tickerWhole=New-Object System.Windows.Forms.Button;$tickerWhole.Text='브리핑 제외';Style-HistoryButton $tickerWhole;$top.Controls.Add($tickerWhole,3,0)
-    $mainWhole=New-Object System.Windows.Forms.Button;$mainWhole.Text='상태판 숨김';Style-HistoryButton $mainWhole;$top.Controls.Add($mainWhole,4,0)
-    $tickerParts=New-Object System.Windows.Forms.Button;$tickerParts.Text='파트 선택';Style-HistoryButton $tickerParts;$top.Controls.Add($tickerParts,5,0)
-    $del=New-Object System.Windows.Forms.Button;$del.Text='선택 삭제';Style-HistoryButton $del;$top.Controls.Add($del,6,0)
+    $recover=New-Object System.Windows.Forms.Button;$recover.Text='누락 복구';Style-HistoryButton $recover;$top.Controls.Add($recover,2,0)
+    $folder=New-Object System.Windows.Forms.Button;$folder.Text='저장 폴더';Style-HistoryButton $folder;$top.Controls.Add($folder,3,0)
+    $tickerWhole=New-Object System.Windows.Forms.Button;$tickerWhole.Text='브리핑 제외';Style-HistoryButton $tickerWhole;$top.Controls.Add($tickerWhole,4,0)
+    $mainWhole=New-Object System.Windows.Forms.Button;$mainWhole.Text='상태판 숨김';Style-HistoryButton $mainWhole;$top.Controls.Add($mainWhole,5,0)
+    $tickerParts=New-Object System.Windows.Forms.Button;$tickerParts.Text='파트 선택';Style-HistoryButton $tickerParts;$top.Controls.Add($tickerParts,6,0)
+    $del=New-Object System.Windows.Forms.Button;$del.Text='선택 삭제';Style-HistoryButton $del;$top.Controls.Add($del,7,0)
 
     $split=New-Object System.Windows.Forms.SplitContainer
     $split.Dock=[System.Windows.Forms.DockStyle]::Fill
@@ -4357,7 +4531,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
 
     # Restore user-sized columns and drag order.
     try{
-        $weightParts=@(([string]$script:S.HistoryBoardColumnWeights) -split ',')
+        $weightParts=@(([string]$historyLayout.ColumnWeights) -split ',')
         $colNames=@('date','time','title','ticker','main')
         if($weightParts.Count -eq $colNames.Count){
             for($i=0;$i -lt $colNames.Count;$i++){
@@ -4369,7 +4543,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
         }
     }catch{}
     try{
-        $order=@(([string]$script:S.HistoryBoardColumnOrder) -split ',')
+        $order=@(([string]$historyLayout.ColumnOrder) -split ',')
         $seen=New-Object 'System.Collections.Generic.HashSet[string]'
         $display=0
         foreach($name in $order){
@@ -4519,6 +4693,41 @@ function Show-HistoryBoard([string]$SelectPath='') {
 
     $grid.Add_SelectionChanged($showSelected)
     $refresh.Add_Click($loadRows)
+    $recover.Add_Click({
+        try{
+            if(-not $script:WebView2Connected){
+                [System.Windows.Forms.MessageBox]::Show(
+                    '노노 채팅 연결 후 사용할 수 있습니다.',
+                    '누락 브리핑 복구',
+                    [System.Windows.Forms.MessageBoxButtons]::OK,
+                    [System.Windows.Forms.MessageBoxIcon]::Information
+                ) | Out-Null
+                return
+            }
+
+            $recover.Enabled=$false
+            $recover.Text='복구 중...'
+            $script:HistoryRecoveryCompletionCallback=$null
+            Stop-HistoryRecovery 'manual-restart'
+
+            $script:HistoryRecoveryCompletionCallback={
+                param($reason,$seen,$target)
+                try{
+                    if(-not $dlg.IsDisposed){
+                        $recover.Enabled=$true
+                        $recover.Text='누락 복구'
+                        & $loadRows
+                    }
+                }catch{}
+            }.GetNewClosure()
+
+            Start-HistoryRecovery
+        }catch{
+            $recover.Enabled=$true
+            $recover.Text='누락 복구'
+            Log ('history board recovery start failed: '+$_.Exception.Message)
+        }
+    })
     $search.Add_TextChanged($loadRows)
     $folder.Add_Click({try{Start-Process explorer.exe $HistoryDir}catch{}})
     $tickerWhole.Add_Click({
@@ -4609,7 +4818,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
             & $layoutHeader
             $available=[Math]::Max(1,$split.ClientSize.Width-$split.SplitterWidth)
             $max=[Math]::Max(220,$available-300)
-            $savedDistance=[int]$script:S.HistoryBoardSplitDistance
+            $savedDistance=[int]$historyLayout.SplitDistance
             if($savedDistance -gt 0){
                 $desired=[Math]::Max(220,[Math]::Min($max,$savedDistance))
             }else{
@@ -4622,45 +4831,23 @@ function Show-HistoryBoard([string]$SelectPath='') {
     }.GetNewClosure()
 
     $historyLayoutState=[pscustomobject]@{Ready=$false}
-
-    $captureHistoryLayout={
+    $historyLayoutSaveTimer=New-Object System.Windows.Forms.Timer
+    $historyLayoutSaveTimer.Interval=350
+    $historyLayoutSaveTimer.Add_Tick({
         try{
-            $bounds=if($dlg.WindowState -eq [System.Windows.Forms.FormWindowState]::Normal){$dlg.Bounds}else{$dlg.RestoreBounds}
-            if($bounds.Width -ge 840 -and $bounds.Height -ge 540){
-                $script:S.HistoryBoardWidth=[int]$bounds.Width
-                $script:S.HistoryBoardHeight=[int]$bounds.Height
-                $script:S.HistoryBoardX=[int]$bounds.Left
-                $script:S.HistoryBoardY=[int]$bounds.Top
+            $historyLayoutSaveTimer.Stop()
+            if([bool]$historyLayoutState.Ready){
+                Save-HistoryBoardLayout $dlg $split $grid
+                Save-Settings
             }
-            $script:S.HistoryBoardMaximized=($dlg.WindowState -eq [System.Windows.Forms.FormWindowState]::Maximized)
-
-            $available=[Math]::Max(1,$split.ClientSize.Width-$split.SplitterWidth)
-            $distance=[int]$split.SplitterDistance
-            if($distance -gt 0){
-                $script:S.HistoryBoardSplitDistance=$distance
-                $pct=[int][Math]::Round(($distance/[double]$available)*100)
-                $script:S.HistoryBoardSplitPercent=[Math]::Max(10,[Math]::Min(80,$pct))
-            }
-
-            $weightValues=New-Object System.Collections.Generic.List[string]
-            foreach($name in @('date','time','title','ticker','main')){
-                $v=[double]$grid.Columns[$name].FillWeight
-                $weightValues.Add($v.ToString('0.###',[System.Globalization.CultureInfo]::InvariantCulture))
-            }
-            $script:S.HistoryBoardColumnWeights=($weightValues.ToArray() -join ',')
-
-            $orderedCols=@($grid.Columns | Sort-Object DisplayIndex)
-            $orderNames=New-Object System.Collections.Generic.List[string]
-            foreach($col in $orderedCols){$orderNames.Add([string]$col.Name)}
-            $script:S.HistoryBoardColumnOrder=($orderNames.ToArray() -join ',')
-        }catch{Log ('history layout capture failed: '+$_.Exception.Message)}
-    }.GetNewClosure()
+        }catch{}
+    }.GetNewClosure())
 
     $scheduleHistoryLayoutSave={
         try{
             if(-not [bool]$historyLayoutState.Ready){return}
-            & $captureHistoryLayout
-            Schedule-SettingsSave 300
+            $historyLayoutSaveTimer.Stop()
+            $historyLayoutSaveTimer.Start()
         }catch{}
     }.GetNewClosure()
 
@@ -4686,7 +4873,6 @@ function Show-HistoryBoard([string]$SelectPath='') {
     $dlg.Add_Resize($onHistoryResize)
     $dlg.Add_ResizeEnd($scheduleHistoryLayoutSave)
     $dlg.Add_Move($scheduleHistoryLayoutSave)
-
     $split.Add_SplitterMoved($scheduleHistoryLayoutSave)
     $grid.Add_ColumnWidthChanged($scheduleHistoryLayoutSave)
     $grid.Add_ColumnDisplayIndexChanged($scheduleHistoryLayoutSave)
@@ -4694,7 +4880,9 @@ function Show-HistoryBoard([string]$SelectPath='') {
     $dlg.Add_FormClosing({
         try{
             try{$previewBindTimer.Stop();$previewBindTimer.Dispose()}catch{}
-            & $captureHistoryLayout
+            try{$historyLayoutSaveTimer.Stop();$historyLayoutSaveTimer.Dispose()}catch{}
+            $script:HistoryRecoveryCompletionCallback=$null
+            Save-HistoryBoardLayout $dlg $split $grid
             Save-Settings
         }catch{}
     })
@@ -5346,7 +5534,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.3.8 진단
+노노 위젯 v1.3.9 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
