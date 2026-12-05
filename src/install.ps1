@@ -13,6 +13,14 @@ $CacheDir = Join-Path $InstallDir '_sdk_cache'
 New-Item -ItemType Directory -Path $InstallDir,$WebView2Dir,$CacheDir -Force | Out-Null
 $LogPath = Join-Path $InstallDir 'install.log'
 
+$PackageVersion='unknown'
+try{
+    $widgetSourcePath=Join-Path $Root 'NonoWidget.ps1'
+    $widgetSourceText=Get-Content $widgetSourcePath -Raw -Encoding UTF8
+    $vm=[regex]::Match($widgetSourceText,"\$script:AppVersion\s*=\s*'([^']+)'")
+    if($vm.Success){$PackageVersion=$vm.Groups[1].Value}
+}catch{}
+
 function Log([string]$s){
     Add-Content -Path $LogPath -Value ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'),$s) -Encoding UTF8
 }
@@ -29,7 +37,7 @@ function Die([string]$Message){
 }
 
 try {
-    Log 'install start 1.4.2 status-candidates-updater'
+    Log ('install start '+$PackageVersion)
 
     # TRANSACTIONAL PRE-FLIGHT: parse SOURCE scripts before touching the
     # currently installed working version. If this build has a syntax error,
@@ -200,10 +208,10 @@ try {
     $running=@(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine -match '(?i)(RunWidget|NonoWidget)\.ps1' })
     if($running.Count -gt 1){ throw "중복 위젯 프로세스 감지: $($running.Count)개" }
 
-    Log 'install completed 1.4.2'
+    Log ('install completed '+$PackageVersion)
     [System.Windows.Forms.MessageBox]::Show(
-        "노노 위젯 v1.4.2 설치 완료.`r`n`r`n설정과 저장 브리핑은 그대로 유지됩니다.",
-        '노노 위젯 v1.4.2'
+        "노노 위젯 v$PackageVersion 설치 완료.`r`n`r`n설정과 저장 브리핑은 그대로 유지됩니다.",
+        ('노노 위젯 v'+$PackageVersion)
     ) | Out-Null
     exit 0
 } catch {
