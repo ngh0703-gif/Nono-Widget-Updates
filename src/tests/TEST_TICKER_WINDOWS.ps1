@@ -67,11 +67,12 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.2 docks one independent top-level ticker adjacent to the taskbar
-# to the taskbar. Production must never parent or own it to Shell_TrayWnd.
+# v1.4.8 docks with a Win11 composition-safe popup-parented layered host.
+# Strict WS_CHILD conversion remains forbidden; SetParent itself is intentional.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Update-TickerAutoDockState'){throw 'AutoDock state handler missing'}
-if($sourceText -match 'AttachToTaskbar|DetachFromTaskbar|SetParent\(|ClearWindowOwner|IsTaskbarChild'){throw 'Legacy Shell_TrayWnd parenting code remains'}
+if($sourceText -match 'AttachToTaskbar|DetachFromTaskbar|ClearWindowOwner|IsTaskbarChild'){throw 'Legacy strict-child taskbar hosting code remains'}
+if($sourceText -notmatch 'SetParent\('){throw 'Popup-parented taskbar hosting missing'}
 if($sourceText -notmatch 'TrayTickerDocked'){throw 'Docked state persistence missing'}
 if($sourceText -notmatch '\$script:BriefingSummaryPartLimit=5'){throw 'Five-part briefing summary limit missing'}
 if($sourceText -match 'Count -ge 4' -or $sourceText -match 'Count -lt 4' -or $sourceText -match 'nonEmptyIndex -lt 4'){throw 'Legacy four-part summary limit remains'}
