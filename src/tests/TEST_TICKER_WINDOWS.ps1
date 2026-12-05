@@ -120,7 +120,7 @@ if($hideFn.Groups['b'].Value -notmatch 'Show-TickerMiniWindow'){throw 'Tray butt
 if($hideFn.Groups['b'].Value -notmatch 'Tray button hides only the main board'){throw 'Tray-button preservation contract marker missing'}
 if($sourceText -notmatch 'RowStyle\(\[System\.Windows\.Forms\.SizeType\]::Percent,100\)'){throw 'Floating ticker 100% row layout missing'}
 if($sourceText -notmatch 'settingsWA\.Height-24'){throw 'Settings window work-area height clamp missing'}
-if($sourceText -notmatch '\$settingsRoot\.Controls\.Add\(\$Buttons,0,1\)'){throw 'Fixed settings footer missing'}
+if($sourceText -notmatch '\$settingsFooter\.Controls\.Add\(\$Buttons\)'){throw 'Fixed settings footer host missing'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 $autoDockFn=[regex]::Match($sourceText,'function Update-TickerAutoDockState\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -match 'SetTaskbarOwner|AttachToTaskbar'){throw 'AutoDock must not bind to Shell_TrayWnd'}
