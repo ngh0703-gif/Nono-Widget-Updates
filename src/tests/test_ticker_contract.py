@@ -193,7 +193,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$settingsRoot.Controls.Add($Buttons,0,1)", SOURCE)
         self.assertIn("$Cancel.Text='취소'; $Cancel.Width=88; $Cancel.Height=34", SOURCE)
         self.assertIn("$Apply.Text='적용'; $Apply.Width=88; $Apply.Height=34", SOURCE)
-        self.assertIn("$settingsH=[Math]::Max(540,[Math]::Min(820,$settingsWA.Height-24))", SOURCE)
+        self.assertIn("$settingsH=[int][Math]::Max(540,[Math]::Min(820,[int]$settingsWA.Height-24))", SOURCE)
         self.assertIn("$dlg.Add_Shown({", SOURCE)
         self.assertNotIn("$table.Controls.Add($Buttons,0,16)", SOURCE)
 
