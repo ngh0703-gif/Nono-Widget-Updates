@@ -1,0 +1,224 @@
+--- v1.3.1/NonoWidget.ps1
++++ v1.3.2/NonoWidget.ps1
+@@ -237,6 +237,111 @@
+         IntPtr hit = WindowFromPoint(p);
+         if (hit == IntPtr.Zero) return false;
+         return hit == form.Handle || IsChild(form.Handle, hit);
++    }
++
++    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
++    private delegate void WinEventDelegate(
++        IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
++        int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
++
++    [DllImport("user32.dll")]
++    private static extern IntPtr SetWinEventHook(
++        uint eventMin, uint eventMax, IntPtr hmodWinEventProc,
++        WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
++
++    [DllImport("user32.dll")]
++    private static extern bool UnhookWinEvent(IntPtr hWinEventHook);
++
++    [DllImport("user32.dll")]
++    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
++
++    private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
++    private const uint EVENT_OBJECT_SHOW = 0x8002;
++    private const uint EVENT_OBJECT_HIDE = 0x8003;
++    private const uint EVENT_OBJECT_REORDER = 0x8004;
++    private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
++    private const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
++
++    private static IntPtr TaskbarWinEventHook = IntPtr.Zero;
++    private static IntPtr ForegroundWinEventHook = IntPtr.Zero;
++    private static WinEventDelegate TaskbarWinEventCallback = null;
++    private static WeakReference TaskbarTickerForm = null;
++
++    private static void OnTaskbarWinEvent(
++        IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
++        int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
++    {
++        WeakReference wr = TaskbarTickerForm;
++        if (wr == null || !wr.IsAlive) return;
++        Form form = wr.Target as Form;
++        if (form == null || form.IsDisposed || !form.IsHandleCreated || !form.Visible) return;
++
++        // Shell object events plus foreground transitions are event-driven.
++        // Queue the repair on the WinForms UI thread after Windows finishes
++        // the transition. No polling timer and no forced redraw are used.
++        try
++        {
++            form.BeginInvoke((MethodInvoker)delegate
++            {
++                try
++                {
++                    if (form.IsDisposed || !form.IsHandleCreated || !form.Visible) return;
++                    if (TaskbarWinEventHook == IntPtr.Zero && ForegroundWinEventHook == IntPtr.Zero) return;
++                    // This is event-driven, not a repeating watchdog. Reasserting
++                    // on the shell event itself prevents the taskbar from becoming
++                    // visible above the ticker between polling ticks.
++                    ReassertTopMostNoActivate(form);
++                }
++                catch { }
++            });
++        }
++        catch { }
++    }
++
++    public static bool StartTaskbarZOrderWatch(Form form)
++    {
++        StopTaskbarZOrderWatch();
++        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
++
++        IntPtr tray = FindWindow("Shell_TrayWnd", null);
++        if (tray == IntPtr.Zero) return false;
++
++        uint shellPid;
++        GetWindowThreadProcessId(tray, out shellPid);
++        if (shellPid == 0) return false;
++
++        TaskbarTickerForm = new WeakReference(form);
++        TaskbarWinEventCallback = new WinEventDelegate(OnTaskbarWinEvent);
++        TaskbarWinEventHook = SetWinEventHook(
++            EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER,
++            IntPtr.Zero, TaskbarWinEventCallback,
++            shellPid, 0, WINEVENT_OUTOFCONTEXT);
++
++        // Some Windows 11 taskbar transitions finish as the foreground window
++        // changes rather than as a final Shell_TrayWnd reorder. A second hook
++        // catches that transition without polling.
++        ForegroundWinEventHook = SetWinEventHook(
++            EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
++            IntPtr.Zero, TaskbarWinEventCallback,
++            0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
++
++        return TaskbarWinEventHook != IntPtr.Zero || ForegroundWinEventHook != IntPtr.Zero;
++    }
++
++    public static void StopTaskbarZOrderWatch()
++    {
++        if (TaskbarWinEventHook != IntPtr.Zero)
++        {
++            try { UnhookWinEvent(TaskbarWinEventHook); } catch { }
++            TaskbarWinEventHook = IntPtr.Zero;
++        }
++        if (ForegroundWinEventHook != IntPtr.Zero)
++        {
++            try { UnhookWinEvent(ForegroundWinEventHook); } catch { }
++            ForegroundWinEventHook = IntPtr.Zero;
++        }
++        TaskbarTickerForm = null;
++        TaskbarWinEventCallback = null;
+     }
+ 
+     public static bool IsTaskbarChild(Form form)
+@@ -401,8 +506,8 @@
+     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
+ }
+ 
+-Trace 'START 1.3.1'
+-$script:AppVersion='1.3.1'
++Trace 'START 1.3.2'
++$script:AppVersion='1.3.2'
+ 
+ function Stop-StaleNonoUpdaterProcesses {
+     # Older updater builds used Start-Process -Wait. Windows PowerShell can wait
+@@ -1435,6 +1540,7 @@
+     try { if($null -ne $script:TickerTimer){ $script:TickerTimer.Stop(); $script:TickerTimer.Dispose(); $script:TickerTimer=$null } } catch {}
+     try { Stop-HistoryRecovery 'exit' } catch {}
+     try { Stop-MiniTickerAnimation } catch {}
++    try { [NonoNative]::StopTaskbarZOrderWatch() } catch {}
+     try { if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null} } catch {}
+     try { if($null -ne $script:MainTickerRenderTimer){$script:MainTickerRenderTimer.Stop();$script:MainTickerRenderTimer.Dispose();$script:MainTickerRenderTimer=$null} } catch {}
+     try { if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){ $script:TickerMiniForm.Hide(); $script:TickerMiniForm.Dispose() } } catch {}
+@@ -7338,8 +7444,8 @@
+         try{
+             # Never parent/own the ticker to Shell_TrayWnd. When docked, place
+             # the top-level tool window inside the taskbar bounds. Explorer can
+-            # still reorder its own topmost windows, so the 1-second main timer
+-            # conditionally reasserts z-order only when the ticker is covered.
++            # still reorder its own topmost windows. v1.3.2 listens for
++            # Explorer SHOW/HIDE/REORDER events and repairs z-order immediately.
+             try{[NonoNative]::ClearWindowOwner($f)}catch{}
+             if([NonoNative]::IsTaskbarChild($f)){
+                 [NonoNative]::DetachFromTaskbar($f,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
+@@ -7368,6 +7474,12 @@
+             $script:S.TrayTickerWidth=$rr2.Width
+             $script:S.TrayTickerHeight=$rr2.Height
+         }
++        if([bool]$script:S.TrayTickerDocked){
++            try{[void][NonoNative]::StartTaskbarZOrderWatch($f)}catch{}
++        }else{
++            try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
++        }
++
+         if($Persist){Save-Settings}
+     }catch{Log ('ticker autodock failed: '+$_.Exception.ToString())}
+ }
+@@ -7466,6 +7578,7 @@
+         if($e.Button -eq [System.Windows.Forms.MouseButtons]::Left){
+             try{
+                 [NonoNative]::ClearWindowOwner($script:TickerMiniForm)
++                try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
+                 $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
+                 $script:S.TrayTickerDocked=$false
+                 [NonoNative]::BeginMove($script:TickerMiniForm)
+@@ -7587,6 +7700,9 @@
+         if(-not [bool]$script:S.TrayTickerDocked){
+             $f.SetBounds($x,$y,$w,$h)
+             $f.TopMost=[bool]$script:S.TrayTickerTopMost
++            try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
++        }else{
++            try{[void][NonoNative]::StartTaskbarZOrderWatch($f)}catch{}
+         }
+     }finally{$script:TickerMiniMoving=$false}
+ }
+@@ -7607,6 +7723,11 @@
+         if($script:TickerMiniForm.TopMost){
+             [NonoNative]::KeepTopMostNoActivate($script:TickerMiniForm)
+         }
++        if([bool]$script:S.TrayTickerDocked){
++            [void][NonoNative]::StartTaskbarZOrderWatch($script:TickerMiniForm)
++        }else{
++            [NonoNative]::StopTaskbarZOrderWatch()
++        }
+     }catch{}
+ 
+     Start-MiniTickerAnimation
+@@ -7614,6 +7735,7 @@
+ 
+ function Hide-TickerMiniWindow {
+     $script:TickerMiniActive=$false
++    try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
+     try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
+     Stop-MiniTickerAnimation
+     try{
+@@ -8703,19 +8825,6 @@
+     Apply-CleanLoginProfileIfReady
+     Check-LoginHelperFailure
+ 
+-    # Docked ticker stays a top-level tool window. Explorer occasionally
+-    # reasserts the taskbar after the hidden-icons popup closes. Reassert only
+-    # when the ticker is actually covered; this avoids the old 50ms flicker loop.
+-    try{
+-        if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and
+-           $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and
+-           $script:TickerMiniForm.Visible -and
+-           -not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
+-            [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
+-            [NonoNative]::ForceRedraw($script:TickerMiniForm)
+-        }
+-    }catch{}
+-
+     $script:BrowserBridgeTick++
+     Load-Status
+     Update-Connection
+@@ -8814,6 +8923,8 @@
+ [System.Windows.Forms.Application]::EnableVisualStyles()
+ [System.Windows.Forms.Application]::Run($Form)
+ 
++try { [NonoNative]::StopTaskbarZOrderWatch() } catch {}
++
+ # Reached only after the user explicitly chooses Tray -> Exit
+ # (ReallyExit=true and Form.Close()).
+ $Tray.Visible=$false
