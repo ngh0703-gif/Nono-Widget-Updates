@@ -356,12 +356,24 @@ public static class NonoNative
             return false;
         }
 
-        SetParent(hwnd, IntPtr.Zero);
-        if (GetParent(hwnd) != IntPtr.Zero)
+        // SetParent(hwnd, NULL) reparents a child to the Desktop window.
+        // Therefore GetParent(hwnd) is expected to be non-zero while WS_CHILD
+        // is still set. v1.4.11 incorrectly treated that normal Desktop parent
+        // as detach failure and returned before restoring WS_POPUP.
+        IntPtr beforeParent = GetParent(hwnd);
+        IntPtr previousParent = IntPtr.Zero;
+        if (beforeParent != IntPtr.Zero)
         {
-            LastTaskbarDetach = "failed:clear-parent:" + Marshal.GetLastWin32Error();
-            return false;
+            previousParent = SetParent(hwnd, IntPtr.Zero);
+            if (previousParent == IntPtr.Zero)
+            {
+                LastTaskbarDetach = string.Format(
+                    "failed:set-parent-to-desktop:{0}:before=0x{1:X}:beforeClass={2}",
+                    Marshal.GetLastWin32Error(), beforeParent.ToInt64(), WindowClassName(beforeParent));
+                return false;
+            }
         }
+
         SetWindowRgn(hwnd, IntPtr.Zero, true);
 
         long style = GetWindowLongPtrCompat(hwnd, GWL_STYLE).ToInt64();
@@ -374,16 +386,23 @@ public static class NonoNative
             hwnd, IntPtr.Zero,
             screenX, screenY, width, height,
             SWP_NOACTIVATE | SWP_FRAMECHANGED | visibilityFlag);
+
+        IntPtr afterParent = GetParent(hwnd);
         if (placed)
         {
             TaskbarDetachCount++;
             LastTaskbarDetach = string.Format(
-                "ok:{0:o}:hwnd=0x{1:X}:show={2}:screen={3},{4},{5}x{6}",
-                DateTime.UtcNow, hwnd.ToInt64(), showWindow, screenX, screenY, width, height);
+                "ok:{0:o}:hwnd=0x{1:X}:show={2}:screen={3},{4},{5}x{6}:before=0x{7:X}:{8}:previous=0x{9:X}:after=0x{10:X}:{11}",
+                DateTime.UtcNow, hwnd.ToInt64(), showWindow, screenX, screenY, width, height,
+                beforeParent.ToInt64(), WindowClassName(beforeParent), previousParent.ToInt64(),
+                afterParent.ToInt64(), WindowClassName(afterParent));
         }
         else
         {
-            LastTaskbarDetach = "failed:set-window-pos:" + Marshal.GetLastWin32Error();
+            LastTaskbarDetach = string.Format(
+                "failed:set-window-pos:{0}:before=0x{1:X}:{2}:previous=0x{3:X}:after=0x{4:X}:{5}",
+                Marshal.GetLastWin32Error(), beforeParent.ToInt64(), WindowClassName(beforeParent),
+                previousParent.ToInt64(), afterParent.ToInt64(), WindowClassName(afterParent));
         }
         return placed;
     }
@@ -648,8 +667,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.11'
-$script:AppVersion='1.4.11'
+Trace 'START 1.4.12'
+$script:AppVersion='1.4.12'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
