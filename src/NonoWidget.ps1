@@ -6735,7 +6735,6 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
             $script:S.TrayTickerWidth=$rr2.Width
             $script:S.TrayTickerHeight=$rr2.Height
         }
-        if([bool]$script:S.TrayTickerDocked){        }else{        }
         if($Persist){Save-Settings}
     }catch{Log ('ticker autodock failed: '+$_.Exception.ToString())}
 }
@@ -6965,7 +6964,6 @@ function Show-TickerMiniWindow {
         if($script:TickerMiniForm.TopMost){
             [NonoNative]::KeepTopMostNoActivate($script:TickerMiniForm)
         }
-        if([bool]$script:S.TrayTickerDocked){        }else{        }
     }catch{}
 
     Start-MiniTickerAnimation
@@ -6973,7 +6971,8 @@ function Show-TickerMiniWindow {
 
 function Hide-TickerMiniWindow {
     try{[void](Capture-TickerPlaybackState $script:TickerMiniBrowser)}catch{}
-    $script:TickerMiniActive=$false    try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
+$script:TickerMiniActive=$false
+    try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
     Stop-MiniTickerAnimation
     try{
         if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){
