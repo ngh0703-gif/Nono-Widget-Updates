@@ -94,7 +94,7 @@ if($sourceText -notmatch 'IsTaskbarOverflowOpen\(\)' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DescribeFormState'){throw 'Native ticker state diagnostics missing'}
 if($sourceText -notmatch 'TickerMiniLastHideReason'){throw 'Definitive ticker hide reason diagnostics missing'}
 if($sourceText -notmatch 'AttachChildToTaskbar'){throw 'True child taskbar host missing'}
-if($sourceText -notmatch 'DetachPopupFromTaskbar'){throw 'Popup-parented detach path missing'}
+if($sourceText -notmatch 'DetachChildFromTaskbar'){throw 'Taskbar child detach path missing'}
 if($sourceText -notmatch 'SetParent\('){throw 'Taskbar host must call SetParent'}
 if($sourceText -notmatch 'WS_EX_LAYERED'){throw 'Layered taskbar surface missing'}
 if($sourceText -notmatch 'SetLayeredWindowAttributes'){throw 'Layered alpha initialization missing'}
