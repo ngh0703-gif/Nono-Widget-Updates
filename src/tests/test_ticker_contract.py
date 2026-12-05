@@ -350,7 +350,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.3.3'", SOURCE)
+        self.assertIn("Trace 'START 1.3.4'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -405,6 +405,16 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("Set-HistoryTickerWholeExcluded", SOURCE)
         self.assertIn("$grid.EndEdit()", SOURCE)
 
+    def test_settings_geometry_is_strongly_typed_and_safe(self):
+        self.assertIn("function Get-NonoCenteredPoint", SOURCE)
+        self.assertIn("function Invoke-ShowSettingsSafe", SOURCE)
+        self.assertNotIn("$settingsWA.Left+[int]", SOURCE)
+        self.assertNotIn("$settingsWA.Top+[int]", SOURCE)
+        self.assertNotIn("$wa.Left+[int](($wa.Width-$w)/2)", SOURCE)
+        self.assertNotIn("$wa.Top+[int](($wa.Height-$h)/2)", SOURCE)
+        self.assertIn("$CfgBtn.Add_Click({ Invoke-ShowSettingsSafe })", SOURCE)
+        self.assertIn("$MenuCfg.Add_Click({ Invoke-ShowSettingsSafe })", SOURCE)
+
     def test_settings_dialog_exposes_update_check_button(self):
         self.assertIn("$UpdateCheck.Text='업데이트 확인'", SOURCE)
         self.assertIn("$UpdateCheck.Add_Click({ Invoke-NonoUpdateCheck $false })", SOURCE)
@@ -440,7 +450,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.3.3'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.3.4'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)

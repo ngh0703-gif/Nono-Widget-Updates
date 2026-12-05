@@ -475,8 +475,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.3.3'
-$script:AppVersion='1.3.3'
+Trace 'START 1.3.4'
+$script:AppVersion='1.3.4'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -5922,7 +5922,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.3.3 진단
+노노 위젯 v1.3.4 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -7742,6 +7742,36 @@ function Begin-Move {
     catch { Log ("main move failed: " + $_.Exception.Message) }
 }
 
+function Get-NonoCenteredPoint([System.Drawing.Rectangle]$Area,[int]$Width,[int]$Height) {
+    # Keep all geometry operands strongly typed. Older settings code allowed a
+    # PowerShell Object[] to reach the + operator and raised op_Addition.
+    $left=[int]$Area.Left
+    $top=[int]$Area.Top
+    $aw=[int]$Area.Width
+    $ah=[int]$Area.Height
+    $dx=[int][Math]::Floor(([double]($aw-$Width))/2.0)
+    $dy=[int][Math]::Floor(([double]($ah-$Height))/2.0)
+    return [System.Drawing.Point]::new(($left+$dx),($top+$dy))
+}
+
+function Invoke-ShowSettingsSafe {
+    try {
+        Show-Settings
+    } catch {
+        $line=''
+        try { $line=[string]$_.InvocationInfo.ScriptLineNumber } catch {}
+        Log ('settings open failed line=' + $line + ' :: ' + $_.Exception.ToString())
+        try {
+            [void][System.Windows.Forms.MessageBox]::Show(
+                '설정창을 열지 못했습니다. 오류는 로그에 기록되었습니다.',
+                '노노 위젯 설정',
+                [System.Windows.Forms.MessageBoxButtons]::OK,
+                [System.Windows.Forms.MessageBoxIcon]::Error
+            )
+        } catch {}
+    }
+}
+
 function Show-Settings {
     $dlg=New-Object System.Windows.Forms.Form
     $dlg.Text='노노 위젯 설정'
@@ -7749,15 +7779,16 @@ function Show-Settings {
     $dlg.FormBorderStyle=[System.Windows.Forms.FormBorderStyle]::Sizable
     $dlg.StartPosition=[System.Windows.Forms.FormStartPosition]::Manual
     $settingsScreen=[System.Windows.Forms.Screen]::FromControl($Form)
-    $settingsWA=$settingsScreen.WorkingArea
-    $settingsW=[Math]::Max(700,[Math]::Min(900,$settingsWA.Width-24))
-    $settingsH=[Math]::Max(540,[Math]::Min(820,$settingsWA.Height-24))
-    $dlg.Size=New-Object System.Drawing.Size($settingsW,$settingsH)
-    $dlg.MinimumSize=New-Object System.Drawing.Size([Math]::Min(760,$settingsW),[Math]::Min(620,$settingsH))
-    $dlg.Location=New-Object System.Drawing.Point(
-        $settingsWA.Left+[int](($settingsWA.Width-$settingsW)/2),
-        $settingsWA.Top+[int](($settingsWA.Height-$settingsH)/2)
+    if($null -eq $settingsScreen){$settingsScreen=[System.Windows.Forms.Screen]::PrimaryScreen}
+    $settingsWA=[System.Drawing.Rectangle]$settingsScreen.WorkingArea
+    $settingsW=[int][Math]::Max(700,[Math]::Min(900,[int]$settingsWA.Width-24))
+    $settingsH=[int][Math]::Max(540,[Math]::Min(820,[int]$settingsWA.Height-24))
+    $dlg.Size=[System.Drawing.Size]::new($settingsW,$settingsH)
+    $dlg.MinimumSize=[System.Drawing.Size]::new(
+        [int][Math]::Min(760,$settingsW),
+        [int][Math]::Min(620,$settingsH)
     )
+    $dlg.Location=Get-NonoCenteredPoint $settingsWA $settingsW $settingsH
     $dlg.AutoScroll=$false
     $dlg.MaximizeBox=$false
     $dlg.MinimizeBox=$false
@@ -8623,14 +8654,14 @@ function Show-Settings {
     $dlg.Add_Shown({
         try{
             $scr=[System.Windows.Forms.Screen]::FromControl($dlg)
-            $wa=$scr.WorkingArea
-            $w=[Math]::Min($dlg.Width,$wa.Width-12)
-            $h=[Math]::Min($dlg.Height,$wa.Height-12)
-            if($w -lt 680){$w=$wa.Width}
-            if($h -lt 520){$h=$wa.Height}
-            $x=$wa.Left+[int](($wa.Width-$w)/2)
-            $y=$wa.Top+[int](($wa.Height-$h)/2)
-            $dlg.SetBounds($x,$y,$w,$h)
+            if($null -eq $scr){$scr=[System.Windows.Forms.Screen]::PrimaryScreen}
+            $wa=[System.Drawing.Rectangle]$scr.WorkingArea
+            $w=[int][Math]::Min([int]$dlg.Width,([int]$wa.Width-12))
+            $h=[int][Math]::Min([int]$dlg.Height,([int]$wa.Height-12))
+            if($w -lt 680){$w=[int]$wa.Width}
+            if($h -lt 520){$h=[int]$wa.Height}
+            $p=Get-NonoCenteredPoint $wa $w $h
+            $dlg.SetBounds([int]$p.X,[int]$p.Y,$w,$h)
         }catch{}
     })
     $dlg.Add_FormClosed({ $script:HistoryRecoveryStatusLabel=$null })
@@ -8651,7 +8682,7 @@ foreach($ctl in @($Form,$Root,$Header,$Title,$Dot,$DotImage,$Sync,$Footer,$Hint)
 }
 
 $TopBtn.Add_Click({ Toggle-Top })
-$CfgBtn.Add_Click({ Show-Settings })
+$CfgBtn.Add_Click({ Invoke-ShowSettingsSafe })
 $CloseBtn.Add_Click({ Exit-NonoWidget })
 $Open.Add_Click({ Open-NonoConnection })
 $HistoryBtn.Add_Click({ Show-HistoryBoard })
@@ -8704,7 +8735,7 @@ $Tray.Add_BalloonTipClicked({
 $MenuToggle.Add_Click({ Toggle-Window })
 $MenuOpen.Add_Click({ Open-NonoConnection })
 $MenuTop.Add_Click({ Toggle-Top })
-$MenuCfg.Add_Click({ Show-Settings })
+$MenuCfg.Add_Click({ Invoke-ShowSettingsSafe })
 $MenuRead.Add_Click({
     if([bool]$script:S.BrowserBridgeEnabled){ Poll-BrowserBridge }
     else { [void](Read-WebViewLatest $false) }
