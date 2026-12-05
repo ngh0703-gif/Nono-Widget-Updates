@@ -219,14 +219,17 @@ class TickerContractTests(unittest.TestCase):
         self.assertRegex(SOURCE, r"\$selected=@\(\$entries \| Select-Object -First \$n\)")
         self.assertIn("TickerBriefingCount", SOURCE)
 
-    def test_docked_resize_centers_cross_axis_and_drag_can_undock(self):
+    def test_docked_resize_snaps_adjacent_and_drag_can_undock(self):
         auto = re.search(r"function Update-TickerAutoDockState.*?function Ensure-TickerMiniWindow", SOURCE, re.S)
         self.assertIsNotNone(auto)
         body = auto.group(0)
         self.assertIn("$dock=$task.Contains($cur)", body)
         self.assertNotIn("$task.Contains([System.Drawing.Point]::new($cx,$cy))", body)
-        self.assertIn("($task.Height-$h)/2.0", body)
-        self.assertIn("($task.Width-$w)/2.0", body)
+        self.assertIn("Get-NonoPseudoDockBounds", SOURCE)
+        self.assertIn("$y=$Task.Top-$h", SOURCE)
+        self.assertIn("$y=$Task.Bottom", SOURCE)
+        self.assertIn("$x=$Task.Right", SOURCE)
+        self.assertIn("$x=$Task.Left-$w", SOURCE)
 
 
     def test_tray_notification_contract_and_alert_path_alive(self):
