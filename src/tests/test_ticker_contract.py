@@ -189,13 +189,16 @@ class TickerContractTests(unittest.TestCase):
     def test_settings_footer_is_fixed_outside_scroll_body(self):
         self.assertIn("$dlg.AutoScroll=$false", SOURCE)
         self.assertIn("$settingsScroll.AutoScroll=$true", SOURCE)
-        self.assertIn("$settingsRoot.RowCount=2", SOURCE)
-        self.assertIn("$settingsRoot.Controls.Add($Buttons,0,1)", SOURCE)
+        self.assertIn("$settingsFooter=New-Object System.Windows.Forms.Panel", SOURCE)
+        self.assertIn("$settingsFooter.Dock=[System.Windows.Forms.DockStyle]::Bottom", SOURCE)
+        self.assertIn("$settingsFooter.Height=64", SOURCE)
+        self.assertIn("$settingsFooter.Controls.Add($Buttons)", SOURCE)
         self.assertIn("$Cancel.Text='취소'; $Cancel.Width=88; $Cancel.Height=34", SOURCE)
         self.assertIn("$Apply.Text='적용'; $Apply.Width=88; $Apply.Height=34", SOURCE)
         self.assertIn("$settingsH=[int][Math]::Max(540,[Math]::Min(820,[int]$settingsWA.Height-24))", SOURCE)
         self.assertIn("$dlg.Add_Shown({", SOURCE)
         self.assertNotIn("$table.Controls.Add($Buttons,0,16)", SOURCE)
+        self.assertNotIn("$settingsRoot.Controls.Add($Buttons,0,1)", SOURCE)
 
     def test_windows_rolling_pool_fixture_matches_five_part_rule(self):
         self.assertIn("Recent 6 rolling pool expected 30 parts", WINDOWS_TEST)
@@ -344,9 +347,9 @@ class TickerContractTests(unittest.TestCase):
 
     def test_floating_settings_help_has_room_and_shorter_copy(self):
         self.assertIn("점=이동 · 더블클릭=기본크기", SOURCE)
-        self.assertIn("$settingsRoot.RowCount=2", SOURCE)
         self.assertIn("$settingsScroll.AutoScroll=$true", SOURCE)
-        self.assertIn("SizeType]::Absolute,58", SOURCE)
+        self.assertIn("$settingsFooter.Dock=[System.Windows.Forms.DockStyle]::Bottom", SOURCE)
+        self.assertIn("$settingsFooter.Height=64", SOURCE)
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
