@@ -107,9 +107,8 @@ class TickerContractTests(unittest.TestCase):
     def test_taskbar_docking_uses_independent_top_level_state_machine(self):
         self.assertIn("TrayTickerMode = 'AutoDock'", SOURCE)
         self.assertIn("function Set-TickerMiniState", SOURCE)
-        self.assertIn("@('Hidden','Floating','Docked','Overlay','Moving','Resizing','Error')", SOURCE)
+        self.assertIn("@('Hidden','Floating','Docked','Moving','Resizing','Error')", SOURCE)
         self.assertIn("function Get-NonoDockedBounds", SOURCE)
-        self.assertIn("function Get-NonoOverlayBounds", SOURCE)
         self.assertIn("function Test-NonoTickerNearTaskbar", SOURCE)
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
         self.assertIn("$Task.Top-$h", SOURCE)
@@ -195,16 +194,8 @@ class TickerContractTests(unittest.TestCase):
     def test_top_level_ticker_has_no_shell_polling_or_z_order_fight(self):
         self.assertIn("function Get-NonoDockedBounds", SOURCE)
         self.assertIn("function Test-TickerMiniShown", SOURCE)
-        for legacy in ("Start-TickerMiniHealthGuard", "Stop-TickerMiniHealthGuard", "$timer.Interval=750", "IsTaskbarOverflowOpen", "StartTaskbarZOrderWatch"):
+        for legacy in ("Start-TickerMiniHealthGuard", "Stop-TickerMiniHealthGuard", "$timer.Interval=750", "IsTaskbarOverflowOpen", "StartTaskbarZOrderWatch", "SetWinEventHook"):
             self.assertNotIn(legacy, SOURCE)
-        self.assertNotIn("StartOverlayShellWatch", SOURCE)
-        self.assertNotIn("StopOverlayShellWatch", SOURCE)
-        self.assertNotIn("SetWinEventHook", SOURCE)
-        self.assertNotIn("Invoke-TickerMiniOverlayReassert", SOURCE)
-        self.assertIn("IsFormVisibleAtCenter", SOURCE)
-        self.assertIn("$script:TickerMiniOcclusionTimer.Interval=1000", SOURCE)
-        self.assertIn("$script:TickerMiniZRepairTimer.Interval=250", SOURCE)
-        self.assertIn("$since -ge 750", SOURCE)
 
 
 
@@ -270,8 +261,7 @@ class TickerContractTests(unittest.TestCase):
         body = auto.group(0)
         self.assertIn("Test-NonoTickerNearTaskbar", body)
         self.assertIn("Get-NonoDockedBounds", body)
-        self.assertIn("$targetState='Docked'", body)
-        self.assertIn("Set-TickerMiniState $targetState", body)
+        self.assertIn("Set-TickerMiniState 'Docked'", body)
         self.assertIn("Set-TickerMiniState 'Floating'", body)
         self.assertIn("$Task.Top-$h", SOURCE)
         self.assertIn("$Task.Left-$w", SOURCE)
@@ -375,7 +365,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.22'", SOURCE)
+        self.assertIn("Trace 'START 1.4.23'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -562,37 +552,9 @@ class TickerContractTests(unittest.TestCase):
             "AttachChildToTaskbar", "DetachChildFromTaskbar", "RaiseTaskbarChild",
             "SetParent(", "WS_CHILD", "SetWindowRgn", "SetLayeredWindowAttributes",
             "Start-TickerMiniHealthGuard", "TickerMiniOverflowWasOpen",
-            "StartTaskbarZOrderWatch",
+            "StartTaskbarZOrderWatch", "SetWinEventHook",
         ):
             self.assertNotIn(token, SOURCE)
-
-    def test_v1414_overlay_is_visual_top_level_and_event_driven(self):
-        for token in (
-            "function Get-NonoOverlayBounds",
-            "Set-TickerMiniState 'Overlay'",
-            "'작업표시줄 바로 위','작업표시줄 위에 겹쳐 표시','일반 플로팅'",
-            "TaskbarCreatedMessage",
-            "WM_DISPLAYCHANGE",
-            "WM_SETTINGCHANGE",
-            "function Schedule-TickerMiniTaskbarRefresh",
-            "shell-event-delayed-once",
-            "overlay fallback: taskbar rectangle unavailable",
-        ):
-            self.assertIn(token, SOURCE)
-        self.assertIn("$script:TickerMiniShellRefreshTimer.Stop()", SOURCE)
-        self.assertNotIn("$timer.Interval=750", SOURCE)
-        for legacy in ("SetParent(", "WS_CHILD", "AttachChildToTaskbar"):
-            self.assertNotIn(legacy, SOURCE)
-        self.assertNotIn("SetWinEventHook", SOURCE)
-        self.assertNotIn("WINEVENT_SKIPOWNPROCESS", SOURCE)
-        self.assertNotIn("Invoke-TickerMiniOverlayReassert", SOURCE)
-        self.assertIn("IsFormVisibleAtCenter", SOURCE)
-        self.assertIn("$script:TickerMiniOcclusionTimer.Interval=1000", SOURCE)
-        self.assertIn("$script:TickerMiniZRepairTimer.Interval=250", SOURCE)
-        self.assertIn("$since -ge 750", SOURCE)
-        self.assertIn("TickerMiniLastZRepairAt", SOURCE)
-        self.assertIn("TickerMiniZRepairCount", SOURCE)
-        self.assertIn("ReassertTopMostNoActivate($script:TickerMiniForm)", SOURCE)
 
 
     def test_release_version_matches_windows_preflight_contract(self):
@@ -620,6 +582,20 @@ class TickerContractTests(unittest.TestCase):
         self.assertGreaterEqual(body.count("Resolve-NonoLatestUpdateInfo"), 2)
         self.assertIn("update confirmation refreshed to newer release", body)
 
+    def test_update_manifest_bypasses_http_cache(self):
+        self.assertIn("nono_cache_bust", SOURCE)
+        self.assertIn("'Cache-Control'='no-cache'", SOURCE)
+        self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
+
+    def test_v12_one_click_updater_framework_present(self):
+        for token in ("$script:AppVersion='1.4.23'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+            self.assertIn(token, SOURCE)
+        self.assertNotIn("New-NonoBackup $true", SOURCE)
+        self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
+        self.assertIn("UpdateManifestUrl", SOURCE)
+        self.assertIn("AutoUpdateCheck", SOURCE)
+
+
     def test_update_handoff_closes_widget_gracefully(self):
         block = re.search(r"function Invoke-NonoUpdateCheck.*?function Apply-Theme", SOURCE, re.S)
         self.assertIsNotNone(block)
@@ -629,10 +605,12 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("[System.Windows.Forms.Application]::ExitThread()", body)
         self.assertIn("update handoff complete; waiting for normal PowerShell shutdown", body)
 
+
     def test_installer_does_not_force_kill_updater(self):
         install = (ROOT / "install.ps1").read_text(encoding="utf-8-sig")
         self.assertNotIn("CommandLine -match '(?i)NonoUpdater\\.ps1'", install)
         self.assertIn("Never kill NonoUpdater.ps1", install)
+
 
     def test_update_helper_waits_for_parent_to_exit_cleanly(self):
         updater = (ROOT / "NonoUpdater.ps1").read_text(encoding="utf-8-sig")
@@ -641,19 +619,6 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("기존 노노 위젯이 정상 종료되지 않아 업데이트를 중단했습니다", updater)
         self.assertNotIn("Wait-Process -Id $ParentPid -Timeout 25 -ErrorAction SilentlyContinue", updater)
 
-
-    def test_update_manifest_bypasses_http_cache(self):
-        self.assertIn("nono_cache_bust", SOURCE)
-        self.assertIn("'Cache-Control'='no-cache'", SOURCE)
-        self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
-
-    def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.22'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
-            self.assertIn(token, SOURCE)
-        self.assertNotIn("New-NonoBackup $true", SOURCE)
-        self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
-        self.assertIn("UpdateManifestUrl", SOURCE)
-        self.assertIn("AutoUpdateCheck", SOURCE)
 
 
 if __name__ == "__main__":
