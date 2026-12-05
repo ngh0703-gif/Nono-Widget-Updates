@@ -90,21 +90,18 @@ if($sourceText -notmatch '\(\$Task\.Height-\$h\)/2\.0' -or $sourceText -notmatch
 if($sourceText -notmatch 'function Start-TickerMiniHealthGuard' -or $sourceText -notmatch 'function Stop-TickerMiniHealthGuard'){throw 'Ticker health guard missing'}
 if($sourceText -notmatch '\$timer\.Interval=750'){throw 'Ticker health guard interval missing'}
 if($sourceText -notmatch 'IsTaskbarOverflowOpen\(\)' -or $sourceText -notmatch 'IsFormNativeVisible' -or $sourceText -notmatch 'IsFormNativeTopMost'){throw 'Ticker health guard native probes missing'}
-if($sourceText -notmatch 'SWP_NOREDRAW' -or $sourceText -notmatch 'SWP_NOSENDCHANGING'){throw 'Quiet z-order repair flags missing'}
-if($sourceText -notmatch '\[NonoNative\]::GetFormTaskbarZOrder\(\$f\)'){throw 'Ticker health guard does not measure taskbar Z-order'}
-if($sourceText -notmatch '\[NonoNative\]::ForceTopMostAboveTaskbar\(\$f\)'){throw 'Ticker health guard does not force taskbar Z-order repair'}
-if($sourceText -match '\[NonoNative\]::PulseTopMostNoActivate\(\$f\)'){throw 'Obsolete unconditional ticker Z-order pulse remains'}
 if($sourceText -notmatch 'DescribeFormState'){throw 'Native ticker state diagnostics missing'}
 if($sourceText -notmatch 'TickerMiniLastHideReason'){throw 'Definitive ticker hide reason diagnostics missing'}
-if($sourceText -notmatch 'zVsTaskbar='){throw 'Taskbar-relative z-order diagnostics missing'}
-if($sourceText -notmatch 'ForceTopMostAboveTaskbar'){throw 'Taskbar Z-order force repair missing'}
-if($sourceText -notmatch 'HWND_NOTOPMOST'){throw 'Topmost band reinsertion support missing'}
-if($sourceText -notmatch 'taskbar-zorder-fallback '){throw 'Taskbar Z-order fallback reason missing'}
-if($sourceText -notmatch 'SetTaskbarOwner'){throw 'Taskbar owner structural fix missing'}
-if($sourceText -notmatch 'IsOwnedByTaskbar'){throw 'Taskbar owner verification missing'}
-if($sourceText -notmatch 'GWLP_HWNDPARENT'){throw 'Top-level owner API missing'}
-if($sourceText -notmatch 'taskbarOwner='){throw 'Taskbar owner diagnostics missing'}
-if($sourceText -notmatch 'taskbar-owner-attached'){throw 'Taskbar owner recovery reason missing'}
+if($sourceText -notmatch 'AttachPopupToTaskbar'){throw 'Popup-parented taskbar host missing'}
+if($sourceText -notmatch 'DetachPopupFromTaskbar'){throw 'Popup-parented detach path missing'}
+if($sourceText -notmatch 'SetParent\('){throw 'Taskbar host must call SetParent'}
+if($sourceText -notmatch 'WS_EX_LAYERED'){throw 'Layered taskbar surface missing'}
+if($sourceText -notmatch 'SetLayeredWindowAttributes'){throw 'Layered alpha initialization missing'}
+if($sourceText -notmatch 'style &= ~WS_CHILD' -or $sourceText -notmatch 'style \|= WS_POPUP'){throw 'Popup semantics must be preserved'}
+if($sourceText -notmatch 'ScreenToClient'){throw 'Taskbar client coordinate conversion missing'}
+if($sourceText -notmatch 'taskbar-popup-host-rebound'){throw 'Explorer taskbar host rebind recovery missing'}
+if($sourceText -match '\[NonoNative\]::ForceTopMostAboveTaskbar\(\$f\)'){throw 'Docked mode must not fight Explorer with TopMost Z-order pulses'}
+if($sourceText -notmatch 'popup_parented layered attach ok'){throw 'Popup-parented attach logging missing'}
 if($sourceText -match 'StartTaskbarZOrderWatch|StopTaskbarZOrderWatch|SetWinEventHook|UnhookWinEvent'){throw 'Explorer taskbar event hook still present'}
 if($sourceText -match '\$f\.TopMost=\[bool\]\$script:S\.TrayTickerTopMost\s+\}else\{'){throw 'Collapsed ticker TopMost branch remains'}
 if($sourceText -match 'catch \{\}[ \t]+try'){throw 'Collapsed try/catch lines remain'}
@@ -121,7 +118,7 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.7'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.8'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
 if($sourceText -match 'function repairVisualOverlap\(\)'){throw 'Legacy per-frame visual overlap repair remains'}
@@ -131,7 +128,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.7'''){throw 'v1.2 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.8'''){throw 'v1.2 app version marker missing'}
 $hideFn=[regex]::Match($sourceText,'function Hide-ToTray\s*\{(?<b>[\s\S]*?)\r?\n\}')
 if(-not $hideFn.Success){throw 'Hide-ToTray function missing'}
 if($hideFn.Groups['b'].Value -match 'Hide-TickerMiniWindow'){throw 'Tray button must preserve an already-visible floating ticker'}
@@ -168,10 +165,10 @@ if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History rec
 if($sourceText -match 'TaskbarOverflowOpen\s*=|ScheduleTaskbarReassert|OnTaskbarWinEvent|Xaml_WindowedPopupClass'){throw 'Obsolete overflow popup fight code remains'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 $autoDockFn=[regex]::Match($sourceText,'function Update-TickerAutoDockState\s*\{(?<b>[\s\S]*?)\r?\n\}')
-if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -notmatch 'SetTaskbarOwner'){throw 'AutoDock must attach taskbar ownership'}
+if($autoDockFn.Success -and $autoDockFn.Groups['b'].Value -notmatch 'AttachPopupToTaskbar'){throw 'AutoDock must use popup-parented layered hosting'}
 $posFn=[regex]::Match($sourceText,'function Position-TickerMiniWindow\s*\{(?<b>[\s\S]*?)\r?\n\}')
-if($posFn.Success -and $posFn.Groups['b'].Value -notmatch 'SetTaskbarOwner'){throw 'Docked positioning must attach taskbar ownership'}
-if($sourceText -match 'SetParent\('){throw 'Ticker must remain a top-level owned window, not a taskbar child'}
+if($posFn.Success -and $posFn.Groups['b'].Value -notmatch 'AttachPopupToTaskbar'){throw 'Docked positioning must use popup-parented layered hosting'}
+if($sourceText -match 'style \|= WS_CHILD'){throw 'Legacy strict WS_CHILD taskbar hosting must stay removed'}
 
 
 # Markerless structural briefings now require at least five marked parts.
