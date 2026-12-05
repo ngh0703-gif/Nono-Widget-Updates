@@ -90,9 +90,10 @@ if($sourceText -notmatch '\(\$Task\.Height-\$h\)/2\.0' -or $sourceText -notmatch
 if($sourceText -notmatch 'function Start-TickerMiniHealthGuard' -or $sourceText -notmatch 'function Stop-TickerMiniHealthGuard'){throw 'Ticker health guard missing'}
 if($sourceText -notmatch '\$timer\.Interval=750'){throw 'Ticker health guard interval missing'}
 if($sourceText -notmatch 'IsTaskbarOverflowOpen\(\)' -or $sourceText -notmatch 'IsFormNativeVisible' -or $sourceText -notmatch 'IsFormNativeTopMost'){throw 'Ticker health guard native probes missing'}
-if($sourceText -notmatch 'PulseTopMostNoActivate'){throw 'Quiet ticker z-order pulse missing'}
-if($sourceText -notmatch 'SWP_NOREDRAW' -or $sourceText -notmatch 'SWP_NOSENDCHANGING'){throw 'Quiet z-order pulse flags missing'}
-if($sourceText -notmatch '\[NonoNative\]::PulseTopMostNoActivate\(\$f\)'){throw 'Ticker health guard does not pulse z-order'}
+if($sourceText -notmatch 'SWP_NOREDRAW' -or $sourceText -notmatch 'SWP_NOSENDCHANGING'){throw 'Quiet z-order repair flags missing'}
+if($sourceText -notmatch '\[NonoNative\]::GetFormTaskbarZOrder\(\$f\)'){throw 'Ticker health guard does not measure taskbar Z-order'}
+if($sourceText -notmatch '\[NonoNative\]::ForceTopMostAboveTaskbar\(\$f\)'){throw 'Ticker health guard does not force taskbar Z-order repair'}
+if($sourceText -match '\[NonoNative\]::PulseTopMostNoActivate\(\$f\)'){throw 'Obsolete unconditional ticker Z-order pulse remains'}
 if($sourceText -notmatch 'DescribeFormState'){throw 'Native ticker state diagnostics missing'}
 if($sourceText -notmatch 'TickerMiniLastHideReason'){throw 'Definitive ticker hide reason diagnostics missing'}
 if($sourceText -notmatch 'zVsTaskbar='){throw 'Taskbar-relative z-order diagnostics missing'}
