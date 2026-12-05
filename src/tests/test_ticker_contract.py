@@ -363,7 +363,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.8'", SOURCE)
+        self.assertIn("Trace 'START 1.4.9'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -549,6 +549,10 @@ class TickerContractTests(unittest.TestCase):
             "WS_EX_LAYERED",
             "taskbar-popup-host-rebound",
             "popup_parented layered attach ok",
+            "function Test-NonoTickerRectOnTaskbar",
+            "dock-state migrated from saved rect",
+            "dock-state recovered from current rect",
+            "GetParent(hwnd) != tray",
         ):
             self.assertIn(token, SOURCE)
         for token in (
@@ -593,7 +597,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.8'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.9'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
