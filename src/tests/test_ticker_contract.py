@@ -95,7 +95,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("function Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("function Update-TickerAutoDockState", SOURCE)
         self.assertIn("$dock=$task.Contains($cur)", SOURCE)
-        self.assertIn("remain a normal top-level", SOURCE)
+        self.assertIn("independent top-level", SOURCE)
         auto = re.search(r"function Update-TickerAutoDockState.*?function Reset-TickerMiniDefaultSize", SOURCE, re.S)
         self.assertIsNotNone(auto)
         self.assertNotIn("SetTaskbarOwner", auto.group(0))
