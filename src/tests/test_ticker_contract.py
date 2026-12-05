@@ -162,16 +162,24 @@ class TickerContractTests(unittest.TestCase):
         for token in ("HistoryBoardX", "HistoryBoardY", "FormStartPosition]::Manual", "-ms-autohiding-scrollbar", "scrollbar-face-color"):
             self.assertIn(token, SOURCE)
 
-    def test_autodocked_ticker_has_conditional_zorder_watchdog_without_rerender(self):
-        self.assertIn("Explorer briefly changes taskbar z-order", SOURCE)
+    def test_autodocked_ticker_uses_delayed_one_shot_zorder_repair(self):
+        self.assertIn("$script:TickerMiniZRepairTimer.Interval=250", SOURCE)
+        self.assertIn("$script:TickerMiniZRepairTimer.Add_Tick", SOURCE)
         self.assertIn("IsFormVisibleAtCenter($script:TickerMiniForm)", SOURCE)
         self.assertIn("ReassertTopMostNoActivate($script:TickerMiniForm)", SOURCE)
-        self.assertIn("$script:TickerMiniOcclusionMisses", SOURCE)
-        self.assertIn("$cursorOnTaskbar", SOURCE)
-        self.assertIn("$script:TickerMiniOcclusionMisses -ge 2", SOURCE)
+        self.assertIn("$script:TickerMiniLastZRepairAt", SOURCE)
+        self.assertIn("$since -ge 750", SOURCE)
+        self.assertNotIn("$cursorOnTaskbar", SOURCE)
+        self.assertNotIn("$script:TickerMiniOcclusionMisses", SOURCE)
         timer = re.search(r"\$Timer\.Add_Tick\(\{(?P<body>.*?)\n\}\)\n\$Timer\.Start", SOURCE, re.S)
         self.assertIsNotNone(timer)
         self.assertNotIn("Start-MiniTickerAnimation", timer.group("body").split("$script:BrowserBridgeTick++",1)[0])
+
+    def test_settings_cancel_apply_buttons_match_compact_action_height(self):
+        self.assertIn("$Cancel.Text='취소'; $Cancel.Width=88; $Cancel.Height=34", SOURCE)
+        self.assertIn("$Apply.Text='적용'; $Apply.Width=88; $Apply.Height=34", SOURCE)
+        self.assertNotIn("$Cancel.Text='취소'; $Cancel.Dock=[System.Windows.Forms.DockStyle]::Fill", SOURCE)
+        self.assertNotIn("$Apply.Text='적용'; $Apply.Dock=[System.Windows.Forms.DockStyle]::Fill", SOURCE)
 
     def test_windows_rolling_pool_fixture_matches_five_part_rule(self):
         self.assertIn("Recent 6 rolling pool expected 30 parts", WINDOWS_TEST)
@@ -324,7 +332,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.2.7'", SOURCE)
+        self.assertIn("Trace 'START 1.2.8'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -414,7 +422,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.2.7'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.2.8'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "New-NonoBackup $true", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
         self.assertIn("UpdateManifestUrl", SOURCE)

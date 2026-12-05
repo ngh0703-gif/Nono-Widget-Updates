@@ -352,8 +352,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.2.7'
-$script:AppVersion='1.2.7'
+Trace 'START 1.2.8'
+$script:AppVersion='1.2.8'
 
 function Default-Settings {
     [pscustomobject]@{
@@ -539,7 +539,8 @@ $script:TickerMiniBrowser = $null
 $script:TickerMiniDrag = $null
 $script:TickerMiniActive = $false
 $script:TickerMiniMoving = $false
-$script:TickerMiniOcclusionMisses = 0
+$script:TickerMiniZRepairTimer = $null
+$script:TickerMiniLastZRepairAt = [datetime]::MinValue
 $script:TickerMiniResize = $null
 $script:LastAcceptedAt = [datetime]::MinValue
 $script:LastBriefingSavedAt = [datetime]::MinValue
@@ -5798,7 +5799,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.2.7 진단
+노노 위젯 v1.2.8 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -8263,9 +8264,9 @@ function Show-Settings {
     $UpdateCheck.Text='업데이트 확인'; $UpdateCheck.Width=115; $UpdateCheck.Height=34
     $LeftActions.Controls.Add($Preview); $LeftActions.Controls.Add($UpdateCheck)
     $Cancel=New-Object System.Windows.Forms.Button
-    $Cancel.Text='취소'; $Cancel.Dock=[System.Windows.Forms.DockStyle]::Fill
+    $Cancel.Text='취소'; $Cancel.Width=88; $Cancel.Height=34; $Cancel.Anchor=[System.Windows.Forms.AnchorStyles]::None
     $Apply=New-Object System.Windows.Forms.Button
-    $Apply.Text='적용'; $Apply.Dock=[System.Windows.Forms.DockStyle]::Fill
+    $Apply.Text='적용'; $Apply.Width=88; $Apply.Height=34; $Apply.Anchor=[System.Windows.Forms.AnchorStyles]::None
     $Buttons.Controls.Add($LeftActions,0,0); $Buttons.Controls.Add($Cancel,1,0); $Buttons.Controls.Add($Apply,2,0)
     $table.SetColumnSpan($Buttons,2); $table.Controls.Add($Buttons,0,16)
 
@@ -8542,6 +8543,20 @@ try { Stop-NonoServer } catch {}
 Initialize-WebView2Bridge $false
 Update-Connection
 
+$script:TickerMiniZRepairTimer=New-Object System.Windows.Forms.Timer
+$script:TickerMiniZRepairTimer.Interval=250
+$script:TickerMiniZRepairTimer.Add_Tick({
+    $script:TickerMiniZRepairTimer.Stop()
+    try{
+        if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and $script:TickerMiniForm.Visible){
+            if(-not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
+                [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
+                $script:TickerMiniLastZRepairAt=Get-Date
+            }
+        }
+    }catch{}
+})
+
 $Timer=New-Object System.Windows.Forms.Timer
 $script:MainTimer=$Timer
 $Timer.Interval=1000
@@ -8549,28 +8564,23 @@ $Timer.Add_Tick({
     Apply-CleanLoginProfileIfReady
     Check-LoginHelperFailure
 
-    # Explorer briefly changes taskbar z-order whenever a taskbar button is
-    # pressed. Reasserting TopMost during that transient state causes a visible
-    # flash. Never repair while the mouse is over the taskbar, and require two
-    # consecutive real occlusion checks after the pointer leaves the taskbar.
+    # Taskbar clicks can briefly reorder Explorer windows. Do not reassert
+    # immediately: schedule one delayed visibility check. If the ticker is
+    # still really behind the taskbar 250 ms later, restore TopMost once.
     try{
         if($script:TickerMiniActive -and [bool]$script:S.TrayTickerDocked -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed -and $script:TickerMiniForm.Visible){
-            $taskRect=[NonoNative]::GetTaskbarRect()
-            $cursor=[System.Windows.Forms.Cursor]::Position
-            $cursorOnTaskbar=($taskRect.Width -gt 0 -and $taskRect.Height -gt 0 -and $taskRect.Contains($cursor))
-            if($cursorOnTaskbar -or [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
-                $script:TickerMiniOcclusionMisses=0
-            }else{
-                $script:TickerMiniOcclusionMisses++
-                if($script:TickerMiniOcclusionMisses -ge 2){
-                    [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
-                    $script:TickerMiniOcclusionMisses=0
+            if(-not [NonoNative]::IsFormVisibleAtCenter($script:TickerMiniForm)){
+                $since=((Get-Date)-$script:TickerMiniLastZRepairAt).TotalMilliseconds
+                if($since -ge 750 -and -not $script:TickerMiniZRepairTimer.Enabled){
+                    $script:TickerMiniZRepairTimer.Start()
                 }
+            }else{
+                if($script:TickerMiniZRepairTimer.Enabled){$script:TickerMiniZRepairTimer.Stop()}
             }
         }else{
-            $script:TickerMiniOcclusionMisses=0
+            if($null -ne $script:TickerMiniZRepairTimer -and $script:TickerMiniZRepairTimer.Enabled){$script:TickerMiniZRepairTimer.Stop()}
         }
-    }catch{$script:TickerMiniOcclusionMisses=0}
+    }catch{}
 
     $script:BrowserBridgeTick++
     Load-Status
