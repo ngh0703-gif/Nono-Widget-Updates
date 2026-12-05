@@ -541,7 +541,7 @@ class TickerContractTests(unittest.TestCase):
             "zVsTaskbar=",
             "ForceTopMostAboveTaskbar",
             "HWND_NOTOPMOST",
-            "taskbar-zorder ",
+            "taskbar-zorder-fallback ",
         ):
             self.assertIn(token, SOURCE)
         for token in (
