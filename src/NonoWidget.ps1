@@ -478,8 +478,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.16'
-$script:AppVersion='1.4.16'
+Trace 'START 1.4.17'
+$script:AppVersion='1.4.17'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -646,6 +646,7 @@ $script:TickerMiniShellRefreshTimer = $null
 $script:TickerMiniOverlayReassertTimer = $null
 $script:TickerMiniOverlayShellEventCount = 0
 $script:TickerMiniLastOverlayShellEvent = 'none'
+$script:TickerMiniLastOverlayReassert = 'none'
 $script:MainTickerRenderTimer = $null
 $script:TickerMiniStage = $null
 $script:HistoryOpenTimer = $null
@@ -5620,6 +5621,7 @@ function Show-NonoDiagnostics {
 - 마지막 Overlay: $($script:TickerMiniLastOverlay)
 - Overlay Shell 이벤트: $($script:TickerMiniOverlayShellEventCount)회
 - 마지막 Overlay Shell 이벤트: $($script:TickerMiniLastOverlayShellEvent)
+- 마지막 Overlay 재상승: $($script:TickerMiniLastOverlayReassert)
 - 마지막 Undock: $($script:TickerMiniLastUndock)
 - 마지막 오류: $($script:TickerMiniLastError)
 - 복구 횟수: $($script:TickerMiniRecoveryCount)
@@ -7062,19 +7064,36 @@ function Invoke-TickerMiniOverlayReassert([string]$Reason='overlay-shell-event')
         if($script:TickerMiniState -ne 'Overlay'){return}
         if(-not (Test-TickerMiniShown)){return}
 
-        Refresh-TickerMiniTaskbarPlacement $Reason
+        # Shell overflow emits a burst of SHOW/HIDE/REORDER events.  v1.4.16
+        # refreshed geometry for every event and again 180ms later; SetBounds
+        # plus SWP_SHOWWINDOW caused the visible blink.  Overlay recovery only
+        # needs a Z-order reassert, never a geometry refresh.
+        $firstInBurst=$true
         if($null -eq $script:TickerMiniOverlayReassertTimer){
             $script:TickerMiniOverlayReassertTimer=New-Object System.Windows.Forms.Timer
-            $script:TickerMiniOverlayReassertTimer.Interval=180
+            $script:TickerMiniOverlayReassertTimer.Interval=160
             $script:TickerMiniOverlayReassertTimer.Add_Tick({
                 try{
                     $script:TickerMiniOverlayReassertTimer.Stop()
-                    if([string]$script:S.TrayTickerMode -eq 'Overlay' -and $script:TickerMiniState -eq 'Overlay'){
-                        Refresh-TickerMiniTaskbarPlacement 'overlay-shell-event-delayed'
+                    if([string]$script:S.TrayTickerMode -eq 'Overlay' -and
+                       $script:TickerMiniState -eq 'Overlay' -and
+                       (Test-TickerMiniShown)){
+                        [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
+                        $script:TickerMiniLastOverlayReassert=(Get-Date).ToString('o')
                     }
                 }catch{Log ('mini ticker overlay delayed reassert failed: '+$_.Exception.Message)}
             })
+        }elseif($script:TickerMiniOverlayReassertTimer.Enabled){
+            $firstInBurst=$false
         }
+
+        if($firstInBurst){
+            [NonoNative]::ReassertTopMostNoActivate($script:TickerMiniForm)
+            $script:TickerMiniLastOverlayReassert=(Get-Date).ToString('o')
+        }
+
+        # Debounce the burst: every new shell event only pushes the single
+        # trailing reassert out a little; it does not redraw or move the form.
         $script:TickerMiniOverlayReassertTimer.Stop()
         $script:TickerMiniOverlayReassertTimer.Start()
     }catch{
