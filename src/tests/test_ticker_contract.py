@@ -255,7 +255,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIsNotNone(auto)
         body = auto.group(0)
         self.assertIn("$dock=$task.Contains($cur)", body)
-        self.assertNotIn("$task.Contains([System.Drawing.Point]::new($cx,$cy))", body)
+        self.assertIn("function Test-NonoTickerRectOnTaskbar", SOURCE)
         self.assertIn("Get-NonoPseudoDockBounds", SOURCE)
         self.assertIn("($Task.Height-$h)/2.0", SOURCE)
         self.assertIn("($Task.Width-$w)/2.0", SOURCE)
