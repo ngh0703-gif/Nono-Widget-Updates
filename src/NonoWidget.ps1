@@ -158,6 +158,19 @@ public static class NonoNative
     private static extern int DwmGetWindowAttribute(
         IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetParent(IntPtr hWndChild, IntPtr hWndNewParent);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetParent(IntPtr hWnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool ScreenToClient(IntPtr hWnd, ref Point lpPoint);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetLayeredWindowAttributes(
+        IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
 
@@ -168,9 +181,14 @@ public static class NonoNative
 
     private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
     private static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+    private const int GWL_STYLE = -16;
     private const int GWL_EXSTYLE = -20;
     private const int GWLP_HWNDPARENT = -8;
     private const int WS_EX_TOPMOST = 0x00000008;
+    private const long WS_POPUP = unchecked((long)0x80000000);
+    private const long WS_CHILD = 0x40000000L;
+    private const long WS_EX_LAYERED = 0x00080000L;
+    private const uint LWA_ALPHA = 0x00000002;
     private const uint GW_HWNDNEXT = 2;
     private const int DWMWA_CLOAKED = 14;
     private const uint SWP_NOSIZE = 0x0001;
@@ -200,35 +218,70 @@ public static class NonoNative
         return (h != IntPtr.Zero && IsWindow(h)) ? h : IntPtr.Zero;
     }
 
-    public static bool SetTaskbarOwner(Form form, bool enabled)
+    public static bool AttachPopupToTaskbar(Form form, int screenX, int screenY, int width, int height)
     {
         if (form == null || form.IsDisposed) return false;
-        IntPtr hwnd = form.Handle; // create our own HWND if needed
-        if (hwnd == IntPtr.Zero) return false;
 
-        IntPtr desired = enabled ? GetTaskbarHandle() : IntPtr.Zero;
-        if (enabled && desired == IntPtr.Zero) return false;
+        IntPtr hwnd = form.Handle; // force HWND creation
+        IntPtr tray = GetTaskbarHandle();
+        if (hwnd == IntPtr.Zero || tray == IntPtr.Zero) return false;
 
-        IntPtr current = GetWindowLongPtrCompat(hwnd, GWLP_HWNDPARENT);
-        if (current != desired)
-        {
-            SetWindowLongPtrCompat(hwnd, GWLP_HWNDPARENT, desired);
-            // Flush cached non-client/ownership state without moving or activating.
-            SetWindowPos(
-                hwnd, IntPtr.Zero, 0, 0, 0, 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
-                SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        }
+        // Win11 XAML taskbar: keep popup semantics. The older WS_CHILD path can
+        // exist and receive input while remaining absent from final composition.
+        long style = GetWindowLongPtrCompat(hwnd, GWL_STYLE).ToInt64();
+        style &= ~WS_CHILD;
+        style |= WS_POPUP;
+        SetWindowLongPtrCompat(hwnd, GWL_STYLE, new IntPtr(style));
 
-        return GetWindowLongPtrCompat(hwnd, GWLP_HWNDPARENT) == desired;
+        // Create a DWM-composed surface before SetParent. Alpha 255 is
+        // intentional: this is a composition-surface requirement, not opacity.
+        long exStyle = GetWindowLongPtrCompat(hwnd, GWL_EXSTYLE).ToInt64();
+        exStyle |= WS_EX_LAYERED;
+        SetWindowLongPtrCompat(hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
+        if (!SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)) return false;
+
+        // For popup_parented mode, SetParent may report a null previous parent
+        // even when the call is accepted. Position/paint success is authoritative.
+        SetParent(hwnd, tray);
+
+        Point p = new Point(screenX, screenY);
+        if (!ScreenToClient(tray, ref p)) return false;
+
+        return SetWindowPos(
+            hwnd, IntPtr.Zero,
+            p.X, p.Y, width, height,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 
-    public static bool IsOwnedByTaskbar(Form form)
+    public static bool DetachPopupFromTaskbar(Form form, int screenX, int screenY, int width, int height)
+    {
+        if (form == null || form.IsDisposed) return false;
+        IntPtr hwnd = form.Handle;
+        if (hwnd == IntPtr.Zero) return false;
+
+        SetParent(hwnd, IntPtr.Zero);
+
+        long style = GetWindowLongPtrCompat(hwnd, GWL_STYLE).ToInt64();
+        style &= ~WS_CHILD;
+        style |= WS_POPUP;
+        SetWindowLongPtrCompat(hwnd, GWL_STYLE, new IntPtr(style));
+
+        return SetWindowPos(
+            hwnd, IntPtr.Zero,
+            screenX, screenY, width, height,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+
+    public static IntPtr GetRawParent(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return IntPtr.Zero;
+        return GetParent(form.Handle);
+    }
+
+    public static bool IsFormLayered(Form form)
     {
         if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
-        IntPtr taskbar = GetTaskbarHandle();
-        if (taskbar == IntPtr.Zero) return false;
-        return GetWindowLongPtrCompat(form.Handle, GWLP_HWNDPARENT) == taskbar;
+        return (GetWindowLongPtrCompat(form.Handle, GWL_EXSTYLE).ToInt64() & WS_EX_LAYERED) != 0;
     }
 
     public static void KeepTopMostNoActivate(Form form)
@@ -329,19 +382,21 @@ public static class NonoNative
         bool iconic = false;
         bool cloaked = false;
         bool topmost = false;
-        bool taskbarOwner = false;
+        bool layered = false;
+        IntPtr rawParent = IntPtr.Zero;
         int z = 0;
         try { nativeVisible = IsWindowVisible(form.Handle); } catch { }
         try { iconic = IsIconic(form.Handle); } catch { }
         try { cloaked = IsFormCloaked(form); } catch { }
         try { topmost = IsFormNativeTopMost(form); } catch { }
-        try { taskbarOwner = IsOwnedByTaskbar(form); } catch { }
+        try { layered = IsFormLayered(form); } catch { }
+        try { rawParent = GetRawParent(form); } catch { }
         try { z = GetFormTaskbarZOrder(form); } catch { }
 
         return string.Format(
-            "hwnd=0x{0:X} wfVisible={1} nativeVisible={2} iconic={3} cloaked={4} topmost={5} taskbarOwner={6} zVsTaskbar={7} rect={8},{9},{10}x{11}",
+            "hwnd=0x{0:X} wfVisible={1} nativeVisible={2} iconic={3} cloaked={4} topmost={5} layered={6} rawParent=0x{7:X} zVsTaskbar={8} rect={9},{10},{11}x{12}",
             form.Handle.ToInt64(), form.Visible, nativeVisible, iconic, cloaked,
-            topmost, taskbarOwner, z, r.Left, r.Top, r.Width, r.Height);
+            topmost, layered, rawParent.ToInt64(), z, r.Left, r.Top, r.Width, r.Height);
     }
 
     private static bool IsVisibleWindowClass(string className)
@@ -460,8 +515,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.7'
-$script:AppVersion='1.4.7'
+Trace 'START 1.4.8'
+$script:AppVersion='1.4.8'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -620,6 +675,8 @@ $script:TickerMiniHealthLastReason = ''
 $script:TickerMiniLastHideReason = 'none'
 $script:TickerMiniLastNativeState = ''
 $script:TickerMiniStateTransitions = 0
+$script:TickerMiniHosted = $false
+$script:TickerMiniTaskbarHostHwnd = [IntPtr]::Zero
 $script:MainTickerRenderTimer = $null
 $script:TickerMiniStage = $null
 $script:HistoryOpenTimer = $null
@@ -5582,6 +5639,9 @@ function Show-NonoDiagnostics {
 - 메인 상태판 표시: $($Form.Visible)
 - 플로팅 표시: $miniVisible
 - 플로팅 활성: $($script:TickerMiniActive)
+- 작업표시줄 도킹: $([bool]$script:S.TrayTickerDocked)
+- popup_parented 호스트: $($script:TickerMiniHosted)
+- 호스트 HWND: $(if($script:TickerMiniTaskbarHostHwnd -eq [IntPtr]::Zero){'0x0'}else{'0x'+$script:TickerMiniTaskbarHostHwnd.ToInt64().ToString('X')})
 - 마지막 Hide 사유: $($script:TickerMiniLastHideReason)
 - 마지막 Health 복구: $($script:TickerMiniHealthLastReason)
 - 상태 변화 횟수: $($script:TickerMiniStateTransitions)
@@ -6861,7 +6921,11 @@ function Apply-MiniTickerVisuals {
         $theme=Current-Theme
         if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){
             $script:TickerMiniForm.BackColor=C $theme.Head
-            $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+            if([bool]$script:S.TrayTickerDocked -and [bool]$script:TickerMiniHosted){
+                $script:TickerMiniForm.Opacity=1.0
+            }else{
+                $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+            }
         }
         if($null -ne $script:TickerMiniStage -and -not $script:TickerMiniStage.IsDisposed){
             $script:TickerMiniStage.BackColor=C $theme.Head
@@ -6913,20 +6977,35 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
 
         $script:TickerMiniMoving=$true
         try{
-            # Docked mode remains a top-level window, but Shell_TrayWnd becomes
-            # its OWNER (not its parent). Owned top-level windows are kept above
-            # their owner by Windows itself, avoiding the Explorer Z-order fight.
             if($dock -and $task.Width -gt 0 -and $task.Height -gt 0){
                 $snap=Get-NonoPseudoDockBounds $task $rr
-                $f.SetBounds($snap.Left,$snap.Top,$snap.Width,$snap.Height)
-                $script:S.TrayTickerDocked=$true
-                $owned=[NonoNative]::SetTaskbarOwner($f,$true)
-                $f.TopMost=$true
-                [NonoNative]::KeepTopMostNoActivate($f)
-                Log ('mini ticker dock owner attach='+$owned)
+                $f.TopMost=$false
+                $hosted=[NonoNative]::AttachPopupToTaskbar($f,$snap.Left,$snap.Top,$snap.Width,$snap.Height)
+                if($hosted){
+                    $script:S.TrayTickerDocked=$true
+                    $script:TickerMiniHosted=$true
+                    $script:TickerMiniTaskbarHostHwnd=[NonoNative]::GetTaskbarHandle()
+                    $script:S.TrayTickerX=$snap.Left
+                    $script:S.TrayTickerY=$snap.Top
+                    $script:S.TrayTickerWidth=$snap.Width
+                    $script:S.TrayTickerHeight=$snap.Height
+                    Log ('mini ticker popup_parented layered attach ok host=0x'+$script:TickerMiniTaskbarHostHwnd.ToInt64().ToString('X'))
+                }else{
+                    $script:TickerMiniHosted=$false
+                    $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
+                    $script:S.TrayTickerDocked=$false
+                    $f.TopMost=[bool]$script:S.TrayTickerTopMost
+                    if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
+                    Log 'mini ticker popup_parented layered attach failed; staying floating'
+                }
             }else{
-                [void][NonoNative]::SetTaskbarOwner($f,$false)
+                if($script:TickerMiniHosted){
+                    [void][NonoNative]::DetachPopupFromTaskbar($f,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
+                }
+                $script:TickerMiniHosted=$false
+                $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
                 $script:S.TrayTickerDocked=$false
+                $f.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
                 $f.TopMost=[bool]$script:S.TrayTickerTopMost
                 if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
             }
@@ -6935,7 +7014,7 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
         }
 
         $rr2=[NonoNative]::GetFormScreenRect($f)
-        if($rr2.Width -gt 0){
+        if($rr2.Width -gt 0 -and -not $script:TickerMiniHosted){
             $script:S.TrayTickerX=$rr2.Left
             $script:S.TrayTickerY=$rr2.Top
             $script:S.TrayTickerWidth=$rr2.Width
@@ -6954,9 +7033,15 @@ function Reset-TickerMiniDefaultSize {
         $rr=[NonoNative]::GetFormScreenRect($f)
         $x=if($rr.Width -gt 0){$rr.Left}else{[int]$script:S.TrayTickerX}
         $y=if($rr.Height -gt 0){$rr.Top}else{[int]$script:S.TrayTickerY}
-        $script:TickerMiniMoving=$true
-        try{$f.SetBounds($x,$y,$defaultW,$defaultH)}finally{$script:TickerMiniMoving=$false}
-        Update-TickerAutoDockState $false $true
+        $script:S.TrayTickerWidth=$defaultW
+        $script:S.TrayTickerHeight=$defaultH
+        if($script:TickerMiniHosted){
+            Position-TickerMiniWindow
+        }else{
+            $script:TickerMiniMoving=$true
+            try{$f.SetBounds($x,$y,$defaultW,$defaultH)}finally{$script:TickerMiniMoving=$false}
+            Update-TickerAutoDockState $false $true
+        }
         Log 'mini ticker reset to default 620x38'
     }catch{Log ('mini ticker reset failed: '+$_.Exception.Message)}
 }
@@ -7038,7 +7123,13 @@ function Ensure-TickerMiniWindow {
         param($sender,$e)
         if($e.Button -eq [System.Windows.Forms.MouseButtons]::Left){
             try{
-                [void][NonoNative]::SetTaskbarOwner($script:TickerMiniForm,$false)
+                if($script:TickerMiniHosted){
+                    $rr=[NonoNative]::GetFormScreenRect($script:TickerMiniForm)
+                    [void][NonoNative]::DetachPopupFromTaskbar($script:TickerMiniForm,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
+                }
+                $script:TickerMiniHosted=$false
+                $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
+                $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
                 $script:TickerMiniForm.TopMost=[bool]$script:S.TrayTickerTopMost
                 $script:S.TrayTickerDocked=$false
                 [NonoNative]::BeginMove($script:TickerMiniForm)
@@ -7161,23 +7252,36 @@ function Position-TickerMiniWindow {
             $task=[NonoNative]::GetTaskbarRect()
             if($task.Width -gt 0 -and $task.Height -gt 0){
                 $snap=Get-NonoPseudoDockBounds $task ([System.Drawing.Rectangle]::new($x,$y,$w,$h))
-                $f.SetBounds($snap.Left,$snap.Top,$snap.Width,$snap.Height)
-                $script:S.TrayTickerX=$snap.Left
-                $script:S.TrayTickerY=$snap.Top
-                $script:S.TrayTickerWidth=$snap.Width
-                $script:S.TrayTickerHeight=$snap.Height
-                [void][NonoNative]::SetTaskbarOwner($f,$true)
-                $f.TopMost=$true
-                [NonoNative]::KeepTopMostNoActivate($f)
+                $f.TopMost=$false
+                $hosted=[NonoNative]::AttachPopupToTaskbar($f,$snap.Left,$snap.Top,$snap.Width,$snap.Height)
+                if($hosted){
+                    $script:TickerMiniHosted=$true
+                    $script:TickerMiniTaskbarHostHwnd=[NonoNative]::GetTaskbarHandle()
+                    $script:S.TrayTickerX=$snap.Left
+                    $script:S.TrayTickerY=$snap.Top
+                    $script:S.TrayTickerWidth=$snap.Width
+                    $script:S.TrayTickerHeight=$snap.Height
+                }else{
+                    $script:TickerMiniHosted=$false
+                    $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
+                    $script:S.TrayTickerDocked=$false
+                }
             }else{
-                [void][NonoNative]::SetTaskbarOwner($f,$false)
+                $script:TickerMiniHosted=$false
+                $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
                 $script:S.TrayTickerDocked=$false
             }
         }
 
         if(-not [bool]$script:S.TrayTickerDocked){
-            [void][NonoNative]::SetTaskbarOwner($f,$false)
+            if($script:TickerMiniHosted){
+                $rr0=[NonoNative]::GetFormScreenRect($f)
+                [void][NonoNative]::DetachPopupFromTaskbar($f,$rr0.Left,$rr0.Top,$rr0.Width,$rr0.Height)
+            }
+            $script:TickerMiniHosted=$false
+            $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
             $f.SetBounds($x,$y,$w,$h)
+            $f.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
             $f.TopMost=[bool]$script:S.TrayTickerTopMost
             if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
         }
@@ -7239,12 +7343,12 @@ function Start-TickerMiniHealthGuard {
                 $f=$script:TickerMiniForm
                 if($null -eq $f -or $f.IsDisposed){throw 'mini ticker recreation returned no live form'}
 
-                $f.TopMost=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
-                $f.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+                $f.TopMost=(-not [bool]$script:S.TrayTickerDocked -and [bool]$script:S.TrayTickerTopMost)
+                $f.Opacity=if([bool]$script:S.TrayTickerDocked){1.0}else{[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))}
                 $f.Show()
                 $f.PerformLayout()
                 Apply-MiniTickerVisuals
-                if($f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
+                if(-not [bool]$script:S.TrayTickerDocked -and $f.TopMost){[NonoNative]::KeepTopMostNoActivate($f)}
                 Start-MiniTickerAnimation
 
                 $script:TickerMiniHealthRecoveries++
@@ -7264,41 +7368,24 @@ function Start-TickerMiniHealthGuard {
             $overflow=[NonoNative]::IsTaskbarOverflowOpen()
             $script:TickerMiniOverflowWasOpen=[bool]$overflow
 
-            $shouldTop=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
+            $shouldTop=(-not [bool]$script:S.TrayTickerDocked -and [bool]$script:S.TrayTickerTopMost)
             $reasons=New-Object System.Collections.Generic.List[string]
 
-            # Structural fix: while docked, keep Shell_TrayWnd as OWNER of the
-            # independent top-level ticker. This guarantees ticker > taskbar
-            # without making it a clipped child window. Re-attach after Explorer
-            # restarts or recreates the taskbar HWND.
-            $ownerOk=$false
             if([bool]$script:S.TrayTickerDocked){
-                try{$ownerOk=[NonoNative]::IsOwnedByTaskbar($f)}catch{}
-                if(-not $ownerOk){
+                $taskbarNow=[NonoNative]::GetTaskbarHandle()
+                if(-not $script:TickerMiniHosted -or
+                   $taskbarNow -eq [IntPtr]::Zero -or
+                   $taskbarNow -ne $script:TickerMiniTaskbarHostHwnd){
                     try{
-                        $ownerOk=[NonoNative]::SetTaskbarOwner($f,$true)
-                        if($ownerOk){$reasons.Add('taskbar-owner-attached')}
+                        Position-TickerMiniWindow
+                        if($script:TickerMiniHosted){
+                            $reasons.Add('taskbar-popup-host-rebound')
+                        }else{
+                            $reasons.Add('taskbar-popup-host-failed')
+                        }
                     }catch{
-                        Log ('mini ticker taskbar owner attach failed: '+$_.Exception.Message)
-                    }
-                }
-            }else{
-                try{[void][NonoNative]::SetTaskbarOwner($f,$false)}catch{}
-            }
-
-            # Fallback only if ownership is unavailable. Do not fight Explorer
-            # while the hidden-icons popup is live.
-            if([bool]$script:S.TrayTickerDocked -and -not $ownerOk -and -not $overflow){
-                $taskbarZBefore=0
-                try{$taskbarZBefore=[NonoNative]::GetFormTaskbarZOrder($f)}catch{}
-                if($shouldTop -and $taskbarZBefore -lt 0){
-                    try{
-                        [NonoNative]::ForceTopMostAboveTaskbar($f)
-                        $taskbarZAfter=0
-                        try{$taskbarZAfter=[NonoNative]::GetFormTaskbarZOrder($f)}catch{}
-                        $reasons.Add(('taskbar-zorder-fallback '+$taskbarZBefore+'->'+$taskbarZAfter))
-                    }catch{
-                        Log ('mini ticker taskbar z-order fallback failed: '+$_.Exception.Message)
+                        $reasons.Add('taskbar-popup-host-error')
+                        Log ('mini ticker popup host recovery failed: '+$_.Exception.Message)
                     }
                 }
             }
@@ -7329,7 +7416,9 @@ function Start-TickerMiniHealthGuard {
 
             if(-not $f.Visible){$f.Show()}
 
-            if($shouldTop){
+            if([bool]$script:S.TrayTickerDocked){
+                $f.TopMost=$false
+            }elseif($shouldTop){
                 $f.TopMost=$true
                 [NonoNative]::KeepTopMostNoActivate($f)
             }else{
@@ -7356,15 +7445,15 @@ function Show-TickerMiniWindow {
 
     Ensure-TickerMiniWindow
     Position-TickerMiniWindow
-    $script:TickerMiniForm.TopMost=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
-    $script:TickerMiniForm.Opacity=[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))
+    $script:TickerMiniForm.TopMost=(-not [bool]$script:S.TrayTickerDocked -and [bool]$script:S.TrayTickerTopMost)
+    $script:TickerMiniForm.Opacity=if([bool]$script:S.TrayTickerDocked){1.0}else{[Math]::Max(0.25,[Math]::Min(1.0,([double]$script:S.TrayTickerOpacity/100.0)))}
     $script:TickerMiniActive=$true
 
     $script:TickerMiniForm.Show()
     try{
         $script:TickerMiniForm.PerformLayout()
         Apply-MiniTickerVisuals
-        if($script:TickerMiniForm.TopMost){
+        if(-not [bool]$script:S.TrayTickerDocked -and $script:TickerMiniForm.TopMost){
             [NonoNative]::KeepTopMostNoActivate($script:TickerMiniForm)
         }
     }catch{}
@@ -7393,6 +7482,12 @@ function Hide-TickerMiniWindow([string]$Reason='unspecified') {
                 $script:S.TrayTickerHeight=$rr.Height
             }
             $script:TickerMiniForm.Hide()
+            if($script:TickerMiniHosted){
+                [void][NonoNative]::DetachPopupFromTaskbar(
+                    $script:TickerMiniForm,$rr.Left,$rr.Top,$rr.Width,$rr.Height)
+                $script:TickerMiniHosted=$false
+                $script:TickerMiniTaskbarHostHwnd=[IntPtr]::Zero
+            }
         }
     }catch{}
     # Main ticker is deliberately re-rendered only after the main form is
