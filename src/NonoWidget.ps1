@@ -130,6 +130,22 @@ public static class NonoNative
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetTopWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(
+        IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
 
@@ -141,6 +157,8 @@ public static class NonoNative
     private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TOPMOST = 0x00000008;
+    private const uint GW_HWNDNEXT = 2;
+    private const int DWMWA_CLOAKED = 14;
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOREDRAW = 0x0008;
@@ -186,6 +204,60 @@ public static class NonoNative
     {
         if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
         return (GetWindowLong(form.Handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    }
+
+    public static bool IsFormCloaked(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
+        try
+        {
+            int cloaked = 0;
+            int hr = DwmGetWindowAttribute(
+                form.Handle, DWMWA_CLOAKED, out cloaked, sizeof(int));
+            return hr == 0 && cloaked != 0;
+        }
+        catch { return false; }
+    }
+
+    public static int GetFormTaskbarZOrder(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return 0;
+        IntPtr taskbar = FindWindow("Shell_TrayWnd", null);
+        if (taskbar == IntPtr.Zero || !IsWindow(taskbar)) return 0;
+
+        IntPtr h = GetTopWindow(IntPtr.Zero);
+        int guard = 0;
+        while (h != IntPtr.Zero && guard++ < 4096)
+        {
+            if (h == form.Handle) return 1;   // form is above taskbar
+            if (h == taskbar) return -1;      // taskbar is above form
+            h = GetWindow(h, GW_HWNDNEXT);
+        }
+        return 0;
+    }
+
+    public static string DescribeFormState(Form form)
+    {
+        if (form == null) return "form=null";
+        if (form.IsDisposed) return "form=disposed";
+        if (!form.IsHandleCreated) return "handle=missing wfVisible=" + form.Visible;
+
+        Rectangle r = GetFormScreenRect(form);
+        bool nativeVisible = false;
+        bool iconic = false;
+        bool cloaked = false;
+        bool topmost = false;
+        int z = 0;
+        try { nativeVisible = IsWindowVisible(form.Handle); } catch { }
+        try { iconic = IsIconic(form.Handle); } catch { }
+        try { cloaked = IsFormCloaked(form); } catch { }
+        try { topmost = IsFormNativeTopMost(form); } catch { }
+        try { z = GetFormTaskbarZOrder(form); } catch { }
+
+        return string.Format(
+            "hwnd=0x{0:X} wfVisible={1} nativeVisible={2} iconic={3} cloaked={4} topmost={5} zVsTaskbar={6} rect={7},{8},{9}x{10}",
+            form.Handle.ToInt64(), form.Visible, nativeVisible, iconic, cloaked,
+            topmost, z, r.Left, r.Top, r.Width, r.Height);
     }
 
     private static bool IsVisibleWindowClass(string className)
@@ -304,8 +376,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.4'
-$script:AppVersion='1.4.4'
+Trace 'START 1.4.5'
+$script:AppVersion='1.4.5'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -461,6 +533,9 @@ $script:TickerMiniHealthTimer = $null
 $script:TickerMiniOverflowWasOpen = $false
 $script:TickerMiniHealthRecoveries = 0
 $script:TickerMiniHealthLastReason = ''
+$script:TickerMiniLastHideReason = 'none'
+$script:TickerMiniLastNativeState = ''
+$script:TickerMiniStateTransitions = 0
 $script:MainTickerRenderTimer = $null
 $script:TickerMiniStage = $null
 $script:HistoryOpenTimer = $null
@@ -5397,8 +5472,9 @@ function Show-NonoDiagnostics {
             $historyCount=0;try{$historyCount=@(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue).Count}catch{}
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
+            $miniState='';try{$miniState=[NonoNative]::DescribeFormState($script:TickerMiniForm)}catch{$miniState='state-error: '+$_.Exception.Message}
             $box.Text=@"
-노노 위젯 v1.4.2 진단
+노노 위젯 v$($script:AppVersion) 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -5414,6 +5490,11 @@ function Show-NonoDiagnostics {
 - 마지막 알림 결과: $($script:LastNotificationResult)
 - 메인 상태판 표시: $($Form.Visible)
 - 플로팅 표시: $miniVisible
+- 플로팅 활성: $($script:TickerMiniActive)
+- 마지막 Hide 사유: $($script:TickerMiniLastHideReason)
+- 마지막 Health 복구: $($script:TickerMiniHealthLastReason)
+- 상태 변화 횟수: $($script:TickerMiniStateTransitions)
+- Native 상태: $miniState
 
 전광판/기록
 - 저장 파일: $historyCount 개
@@ -6905,6 +6986,8 @@ function Ensure-TickerMiniWindow {
 
     $f.Add_VisibleChanged({
         try{
+            $st=[NonoNative]::DescribeFormState($f)
+            Log ('mini ticker VisibleChanged: '+$st+' active='+$script:TickerMiniActive+' lastHide='+$script:TickerMiniLastHideReason)
             if($script:TickerMiniActive -and -not $f.Visible){
                 Log 'mini ticker unexpected Visible=false; health guard will restore it'
             }
@@ -7067,6 +7150,14 @@ function Start-TickerMiniHealthGuard {
                 return
             }
 
+            $nativeState=''
+            try{$nativeState=[NonoNative]::DescribeFormState($f)}catch{$nativeState='state-error: '+$_.Exception.Message}
+            if($nativeState -ne $script:TickerMiniLastNativeState){
+                $script:TickerMiniLastNativeState=$nativeState
+                $script:TickerMiniStateTransitions++
+                Log ('mini ticker native state: '+$nativeState+' active='+$script:TickerMiniActive+' mainVisible='+$Form.Visible)
+            }
+
             # Windows 11 Explorer can reorder its taskbar above another topmost
             # window without changing that window's TopMost style bit.  Therefore
             # a healthy ticker can be fully alive yet visually buried behind the
@@ -7160,7 +7251,11 @@ function Show-TickerMiniWindow {
     Start-TickerMiniHealthGuard
 }
 
-function Hide-TickerMiniWindow {
+function Hide-TickerMiniWindow([string]$Reason='unspecified') {
+    $script:TickerMiniLastHideReason=[string]$Reason
+    $hideState=''
+    try{$hideState=[NonoNative]::DescribeFormState($script:TickerMiniForm)}catch{$hideState='state-error: '+$_.Exception.Message}
+    Log ('mini ticker hide requested reason='+$script:TickerMiniLastHideReason+' state='+$hideState+' mainVisible='+$Form.Visible)
     try{[void](Capture-TickerPlaybackState $script:TickerMiniBrowser)}catch{}
     $script:TickerMiniActive=$false
     Stop-TickerMiniHealthGuard
@@ -7220,7 +7315,7 @@ function Toggle-Window {
     }
     else {
         Ensure-Tray
-        Hide-TickerMiniWindow
+        Hide-TickerMiniWindow 'toggle-open-main'
         $Form.Show()
         $Form.WindowState=[System.Windows.Forms.FormWindowState]::Normal
         $Form.Activate()
@@ -8121,7 +8216,7 @@ function Show-Settings {
         Restart-BriefingTickerTimer
         if($script:TickerMiniActive){
             if([bool]$script:S.TrayTickerEnabled){ Show-TickerMiniWindow }
-            else { Hide-TickerMiniWindow }
+            else { Hide-TickerMiniWindow 'settings-disabled' }
         }
         Layout-MainResizeZones
         Save-Settings
@@ -8214,7 +8309,7 @@ $Form.Add_FormClosing({
 $Tray.Add_DoubleClick({ Toggle-Window })
 $Tray.Add_BalloonTipClicked({
     Ensure-Tray
-    Hide-TickerMiniWindow
+    Hide-TickerMiniWindow 'tray-balloon-click'
     if(-not $Form.Visible){ $Form.Show() }
     $Form.WindowState=[System.Windows.Forms.FormWindowState]::Normal
     $Form.Activate()
@@ -8226,7 +8321,7 @@ $MenuTop.Add_Click({ Toggle-Top })
 $MenuCfg.Add_Click({ Invoke-ShowSettingsSafe })
 $MenuRead.Add_Click({ [void](Read-WebViewLatest $false) })
 $MenuHistory.Add_Click({ Show-HistoryBoard })
-$MenuTickerOnly.Add_Click({ if($script:TickerMiniActive){Hide-TickerMiniWindow}else{$Form.Hide();Show-TickerMiniWindow} })
+$MenuTickerOnly.Add_Click({ if($script:TickerMiniActive){Hide-TickerMiniWindow 'tray-menu-toggle-off'}else{$Form.Hide();Show-TickerMiniWindow} })
 $MenuDiag.Add_Click({ Show-NonoDiagnostics })
 $MenuUpdateCheck.Add_Click({Invoke-NonoUpdateCheck $false})
 $MenuUpdateAuto.Add_Click({$script:S.AutoUpdateCheck=[bool]$MenuUpdateAuto.Checked;Save-Settings})
@@ -8279,7 +8374,7 @@ $Timer.Add_Tick({
 
     if(Test-Path $ShowFlagPath){
         try { Remove-Item $ShowFlagPath -Force -ErrorAction SilentlyContinue } catch {}
-        Hide-TickerMiniWindow
+        Hide-TickerMiniWindow 'second-instance-show-flag'
         if(-not $Form.Visible){ $Form.Show() }
         $Form.WindowState=[System.Windows.Forms.FormWindowState]::Normal
         $Form.Activate()
