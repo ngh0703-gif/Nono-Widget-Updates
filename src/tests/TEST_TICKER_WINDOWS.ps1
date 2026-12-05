@@ -127,7 +127,7 @@ if($sourceText -notmatch 'WebViewObserverHeartbeatAt'){throw 'Adaptive observer 
 if($sourceText -notmatch 'function Schedule-SettingsSave'){throw 'Debounced settings save missing'}
 if($sourceText -match 'BrowserBridgeEnabled|NativeToastEnabled|HistoryRecoveryEnabled'){throw 'Retired settings remain'}
 if($sourceText -match 'function New-NonoBackup|function Save-NonoLayoutProfile|function Show-NativeToast'){throw 'Retired feature code remains'}
-if($sourceText -notmatch "elseif\(\$wholeExcluded\)\{'X'\}" -or $sourceText -notmatch "'△'"){throw 'Compact O/X history status missing'}
+if(-not $sourceText.Contains("elseif(`$wholeExcluded){'X'}") -or -not $sourceText.Contains("'△'")){throw 'Compact O/X history status missing'}
 if($sourceText -notmatch 'SetCurrentProcessExplicitAppUserModelID'){throw 'Nono taskbar AppID missing'}
 if($sourceText -notmatch '\$settingsScroll\.AutoScrollMargin=New-Object System\.Drawing\.Size\(0,40\)'){throw 'Settings scroll bottom breathing room missing'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
