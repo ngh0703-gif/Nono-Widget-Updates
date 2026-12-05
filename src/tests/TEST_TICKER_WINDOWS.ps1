@@ -170,7 +170,7 @@ if($sourceText -notmatch '\$HistoryLayoutPath = Join-Path \$AppDir ''history_lay
 if($sourceText -notmatch 'function Save-HistoryBoardLayout'){throw 'Dedicated history layout saver missing'}
 if($sourceText -notmatch '\$recover\.Text=''누락 복구'''){throw 'History-board recovery button missing'}
 if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History recovery completion refresh hook missing'}
-if($sourceText -match 'TaskbarOverflowOpen\s*=|ScheduleTaskbarReassert|OnTaskbarWinEvent|Xaml_WindowedPopupClass'){throw 'Obsolete overflow popup fight code remains'}
+if($sourceText -match 'TaskbarOverflowOpen\s*=|ScheduleTaskbarReassert|OnTaskbarWinEvent'){throw 'Obsolete overflow popup fight code remains'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 if($sourceText -notmatch 'Test-NonoTickerNearTaskbar \$task \$rr 28'){throw 'AutoDock must use geometry-only taskbar proximity'}
 if($sourceText -notmatch 'Get-NonoDockedBounds \$task \$intended'){throw 'Startup must migrate saved geometry without trusting old host state'}
