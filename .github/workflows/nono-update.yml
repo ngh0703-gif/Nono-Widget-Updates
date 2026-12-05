@@ -101,6 +101,35 @@ jobs:
           PY
           )"
 
+          # Sync version assertions after patch application. The Windows preflight
+          # above intentionally validates the committed baseline before a patch is
+          # applied; build-release then aligns packaged tests to the patched version.
+          python3 - "$VERSION" <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          version = sys.argv[1]
+
+          p = Path('src/tests/test_ticker_contract.py')
+          if p.exists():
+              s = p.read_text(encoding='utf-8-sig')
+              s = re.sub(r"Trace 'START \d+\.\d+\.\d+'",
+                         f"Trace 'START {version}'", s)
+              s = re.sub(r"\$script:AppVersion='\d+\.\d+\.\d+'",
+                         f"$script:AppVersion='{version}'", s)
+              p.write_text(s, encoding='utf-8-sig')
+
+          p = Path('src/tests/TEST_TICKER_WINDOWS.ps1')
+          if p.exists():
+              s = p.read_text(encoding='utf-8-sig')
+              escaped = version.replace('.', r'\.')
+              s = re.sub(r"(Trace 'START )\d+\\\.\d+\\\.\d+(')",
+                         lambda m: m.group(1) + escaped + m.group(2), s)
+              s = re.sub(r"(AppVersion='')\d+\\\.\d+\\\.\d+('')",
+                         lambda m: m.group(1) + escaped + m.group(2), s)
+              p.write_text(s, encoding='utf-8-sig')
+          PY
+
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "PACKAGE=Nono_Widget_v${VERSION}_FULL.zip" >> "$GITHUB_ENV"
 
