@@ -112,3 +112,21 @@ diff --git a/NonoWidget.ps1 b/NonoWidget.ps1
                  return
              }
  
+diff --git a/tests/TEST_TICKER_WINDOWS.ps1 b/tests/TEST_TICKER_WINDOWS.ps1
+--- a/tests/TEST_TICKER_WINDOWS.ps1
++++ b/tests/TEST_TICKER_WINDOWS.ps1
+@@ -109,1 +109,1 @@
+-if($sourceText -notmatch "Trace 'START 1\.4\.2'"){throw 'v1.2 runtime trace marker missing'}
++if($sourceText -notmatch "Trace 'START 1\.4\.3'"){throw 'v1.2 runtime trace marker missing'}
+@@ -119,1 +119,1 @@
+-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.2'''){throw 'v1.2 app version marker missing'}
++if($sourceText -notmatch '\$script:AppVersion=''1\.4\.3'''){throw 'v1.2 app version marker missing'}
+diff --git a/tests/test_ticker_contract.py b/tests/test_ticker_contract.py
+--- a/tests/test_ticker_contract.py
++++ b/tests/test_ticker_contract.py
+@@ -361,1 +361,1 @@
+-        self.assertIn("Trace 'START 1.4.2'", SOURCE)
++        self.assertIn("Trace 'START 1.4.3'", SOURCE)
+@@ -582,1 +582,1 @@
+-        for token in ("$script:AppVersion='1.4.2'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
++        for token in ("$script:AppVersion='1.4.3'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
