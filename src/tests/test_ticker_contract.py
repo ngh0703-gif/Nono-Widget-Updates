@@ -354,7 +354,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.3.6'", SOURCE)
+        self.assertIn("Trace 'START 1.3.7'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -440,17 +440,17 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$UpdateCheck.Text='업데이트 확인'", SOURCE)
         self.assertIn("$UpdateCheck.Add_Click({ Invoke-NonoUpdateCheck $false })", SOURCE)
 
-    def test_v136_ticker_handoff_preserves_playback_position(self):
-        for token in (
-            "function Capture-TickerPlaybackState", "function Get-TickerResumeJson",
-            "window.nonoGetState", "window.nonoFreeze",
-            "Capture-TickerPlaybackState $TickerBrowser",
-            "Capture-TickerPlaybackState $script:TickerMiniBrowser",
-            "resume.ax", "resume.aIdx", "TickerPlaybackStateJson",
-        ):
-            self.assertIn(token, SOURCE)
+    def test_v137_ticker_handoff_uses_stable_shared_index_without_exact_x_resume(self):
+        self.assertIn("NONO_TICKER:", SOURCE)
+        self.assertIn("function Start-MiniTickerAnimation", SOURCE)
+        self.assertIn("Schedule-MainTickerRender 90", SOURCE)
+        for token in ("Capture-TickerPlaybackState", "TickerPlaybackStateJson",
+                      "window.nonoGetState", "window.nonoFreeze", "resume.ax",
+                      "Number.isFinite(Number(resume"):
+            self.assertNotIn(token, SOURCE)
 
-    def test_v136_optimization_contract(self):
+
+    def test_v137_optimization_contract(self):
         self.assertIn("$Timer.Interval=3000", SOURCE)
         self.assertIn("WebViewObserverHeartbeatAt", SOURCE)
         self.assertIn("setInterval(postHeartbeat,45000)", SOURCE)
@@ -461,7 +461,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("WebViewWatchdogTick", SOURCE)
         self.assertNotIn("Load-Status", SOURCE)
 
-    def test_v136_history_recovery_is_manual_only(self):
+    def test_v137_history_recovery_is_manual_only(self):
         self.assertNotIn("HistoryRecoveryEnabled", SOURCE)
         self.assertIn("수동 복구 · 최근", SOURCE)
         nav = re.search(r"add_NavigationCompleted.*?\$script:WebView2Ready", SOURCE, re.S)
@@ -469,14 +469,14 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("Start-HistoryRecovery", nav.group(0))
         self.assertIn("$RecoveryNow.Add_Click", SOURCE)
 
-    def test_v136_history_grid_uses_compact_status_symbols(self):
+    def test_v137_history_grid_uses_compact_status_symbols(self):
         self.assertIn("elseif($wholeExcluded){'X'}", SOURCE)
         self.assertIn("elseif($partsExcluded.Count -gt 0){'△'}", SOURCE)
         self.assertIn("else{'O'}", SOURCE)
         self.assertIn("$grid.Columns['ticker'].FillWeight=12", SOURCE)
         self.assertIn("$grid.Columns['main'].FillWeight=12", SOURCE)
 
-    def test_v136_taskbar_icon_and_legacy_parenting_cleanup(self):
+    def test_v137_taskbar_icon_and_legacy_parenting_cleanup(self):
         self.assertIn("SetCurrentProcessExplicitAppUserModelID", SOURCE)
         self.assertIn("$bf.Icon=New-Object System.Drawing.Icon", SOURCE)
         for token in ("SetParent(", "AttachToTaskbar", "DetachFromTaskbar", "ClearWindowOwner", "IsTaskbarChild"):
@@ -513,7 +513,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.3.6'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.3.7'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

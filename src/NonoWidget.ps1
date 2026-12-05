@@ -347,8 +347,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.3.6'
-$script:AppVersion='1.3.6'
+Trace 'START 1.3.7'
+$script:AppVersion='1.3.7'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -494,8 +494,6 @@ $script:TickerLastRefresh = [datetime]::MinValue
 $script:TickerCurrentHistoryPath = ''
 $script:TickerCurrentItem = $null
 $script:TickerPendingNextIndex = 0
-$script:TickerPlaybackStateJson = ''
-$script:TickerPlaybackCapturedAt = [datetime]::MinValue
 $script:TickerMiniStartupTimer = $null
 $script:MainTickerRenderTimer = $null
 $script:TickerMiniStage = $null
@@ -3624,53 +3622,6 @@ function Get-TickerSpeedValues {
 }
 
 
-function Get-TickerStreamKey {
-    try{
-        $parts=New-Object System.Collections.Generic.List[string]
-        foreach($it in @($script:TickerItems)){
-            if($null -eq $it){continue}
-            $parts.Add(([string]$it.Text)+'|'+([string]$it.HistoryPath))
-        }
-        return (Get-NonoHash (($parts.ToArray()) -join [Environment]::NewLine))
-    }catch{return ''}
-}
-
-function Get-TickerResumeJson {
-    try{
-        $raw=[string]$script:TickerPlaybackStateJson
-        if([string]::IsNullOrWhiteSpace($raw)){return 'null'}
-        $o=$raw | ConvertFrom-Json
-        if($null -eq $o -or [string]$o.key -ne [string](Get-TickerStreamKey)){return 'null'}
-        return $raw.Replace('</','<\/')
-    }catch{return 'null'}
-}
-
-function Capture-TickerPlaybackState([System.Windows.Forms.WebBrowser]$Browser) {
-    try{
-        if($null -eq $Browser -or $Browser.IsDisposed -or $null -eq $Browser.Document){return $false}
-        $raw=[string]$Browser.Document.InvokeScript('nonoGetState')
-        if([string]::IsNullOrWhiteSpace($raw)){return $false}
-        $o=$raw | ConvertFrom-Json
-        if($null -eq $o -or [string]$o.key -ne [string](Get-TickerStreamKey)){return $false}
-        $script:TickerPlaybackStateJson=$raw
-        $script:TickerPlaybackCapturedAt=Get-Date
-        try{
-            $idx=[int]$o.currentIndex
-            if($idx -ge 0 -and $idx -lt @($script:TickerItems).Count){[void](Set-CurrentTickerIndex $idx)}
-        }catch{}
-        try{[void]$Browser.Document.InvokeScript('nonoFreeze')}catch{}
-        return $true
-    }catch{
-        Log ('ticker playback capture skipped: '+$_.Exception.Message)
-        return $false
-    }
-}
-
-function Clear-TickerPlaybackState {
-    $script:TickerPlaybackStateJson=''
-    $script:TickerPlaybackCapturedAt=[datetime]::MinValue
-}
-
 function Get-TickerHtml($Current,$Next,[bool]$WindowChrome=$false) {
     $t=Current-Theme
     $accent=Get-AccentHex
@@ -3704,8 +3655,6 @@ function Get-TickerHtml($Current,$Next,[bool]$WindowChrome=$false) {
     }catch{$itemsJson='[]'}
     $startIndex=0
     try{$startIndex=[Math]::Max(0,[Math]::Min([Math]::Max(0,$payload.Count-1),[int]$script:TickerIndex))}catch{}
-    $streamKey=Get-TickerStreamKey
-    $resumeJson=Get-TickerResumeJson
 
     return @"
 <!doctype html><html><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -3726,12 +3675,8 @@ $windowAnchorCss
 (function(){
   var items=$itemsJson;
   if(!Array.isArray(items)) items=items?[items]:[];
-  var streamKey='$streamKey', mode='$mode', resume=$resumeJson;
   var startIndex=$startIndex, order='$order', repeatCount=$repeat, pxPerSec=$($spd.PxPerSec), slideMs=$($spd.SlideMs), fadeMs=$($spd.FadeMs), holdMs=$holdMs;
   var pauseOnHover=$pauseOnHover, paused=false;
-  function validResume(){return !!(resume&&resume.key===streamKey&&resume.mode===mode);}
-  if(validResume()&&Number.isFinite(Number(resume.currentIndex)))startIndex=Math.max(0,Math.min(items.length-1,Number(resume.currentIndex)|0));
-  window.nonoFreeze=function(){paused=true;return true;};
   var stage=document.getElementById('stage'), a=document.getElementById('a'), b=document.getElementById('b'), empty=document.getElementById('empty');
   var moveZone=document.getElementById('moveZone'),sizeZone=document.getElementById('sizeZone');
   if($windowChromeJs){
@@ -3748,7 +3693,7 @@ $windowAnchorCss
   // Both the main and mini WebBrowser instances run this exact engine.  The
   // deterministic PRNG keeps Random mode on the same sequence when both are
   // rendered from the same shared index.
-  var rngState=(validResume()&&Number.isFinite(Number(resume.rngState)))?(Number(resume.rngState)>>>0):((0x6D2B79F5 ^ items.length ^ startIndex)>>>0);
+  var rngState=(0x6D2B79F5 ^ items.length ^ startIndex)>>>0;
   function random01(){rngState^=(rngState<<13);rngState^=(rngState>>>17);rngState^=(rngState<<5);rngState>>>=0;return rngState/4294967296;}
   function syncIndex(idx){try{document.title='NONO_TICKER:'+idx+':'+Date.now();}catch(e){}}
 
@@ -3761,8 +3706,7 @@ $windowAnchorCss
     }
     return (idx+1)%items.length;
   }
-  var genIndex=(validResume()&&Number.isFinite(Number(resume.genIndex)))?Math.max(0,Math.min(items.length-1,Number(resume.genIndex)|0)):startIndex;
-  var genRepeat=(validResume()&&Number.isFinite(Number(resume.genRepeat)))?Math.max(1,Number(resume.genRepeat)|0):1;
+  var genIndex=startIndex, genRepeat=1;
   syncIndex(startIndex);
   function generateNext(){
     if(genRepeat<repeatCount){genRepeat++;return genIndex;}
@@ -3787,12 +3731,10 @@ $windowAnchorCss
   function animateValue(duration,draw,done){var elapsed=0,last=null;function f(ts){if(last===null)last=ts;var dt=ts-last;last=ts;if(!paused)elapsed+=dt;var p=Math.min(1,elapsed/duration);draw(p);if(p<1)requestAnimationFrame(f);else if(done)done();}requestAnimationFrame(f);}
   function waitUnpaused(ms,done){var elapsed=0,last=Date.now();function tick(){var now=Date.now();if(!paused)elapsed+=(now-last);last=now;if(elapsed>=ms){done();return;}setTimeout(tick,50);}setTimeout(tick,50);}
 
-  if(mode==='scroll'){
-    var useResume=validResume()&&Number.isFinite(Number(resume.ax))&&Number.isFinite(Number(resume.aIdx));
-    var aIdx=useResume?Math.max(0,Math.min(items.length-1,Number(resume.aIdx)|0)):startIndex;
-    var bIdx=useResume&&Number.isFinite(Number(resume.bIdx))?Math.max(0,Math.min(items.length-1,Number(resume.bIdx)|0)):generateNext();
+  if('$mode'==='scroll'){
+    var aIdx=startIndex,bIdx=generateNext();
     setNode(a,aIdx);setNode(b,bIdx);a.style.display='flex';b.style.display='flex';
-    var gap=18, ax=useResume?Number(resume.ax):8, bx=useResume&&Number.isFinite(Number(resume.bx))?Number(resume.bx):0, last=null, layoutToken=0;
+    var gap=18, ax=8, bx=0, last=null, layoutToken=0;
     a.style.left='0px';b.style.left='0px';
     function place(node,x){node.style.transform='translate3d('+x+'px,0,0)';}
     // v1.0: measure only the item's rendered width, never its screen X/Y.
@@ -3823,11 +3765,7 @@ $windowAnchorCss
       setTimeout(function(){if(token===layoutToken)alignFollower();},120);
       setTimeout(function(){if(token===layoutToken)alignFollower();},500);
     }
-    place(a,ax);
-    if(useResume){place(b,bx);}else{alignFollower();settleFollower();}
-    window.nonoGetState=function(){
-      return JSON.stringify({v:1,key:streamKey,mode:mode,currentIndex:aIdx,aIdx:aIdx,bIdx:bIdx,ax:ax,bx:bx,genIndex:genIndex,genRepeat:genRepeat,rngState:rngState});
-    };
+    place(a,ax);alignFollower();settleFollower();
     try{window.onresize=function(){alignFollower();};}catch(e){}
     function frame(ts){
       if(last===null)last=ts;
@@ -3848,9 +3786,6 @@ $windowAnchorCss
   }
 
   var current=startIndex;
-  window.nonoGetState=function(){
-    return JSON.stringify({v:1,key:streamKey,mode:mode,currentIndex:current,genIndex:genIndex,genRepeat:genRepeat,rngState:rngState});
-  };
   setNode(a,current);a.style.display='flex';a.style.left='8px';a.style.width='calc(100% - 16px)';a.style.overflow='hidden';a.style.textOverflow='ellipsis';
   b.style.left='8px';b.style.width='calc(100% - 16px)';b.style.overflow='hidden';b.style.textOverflow='ellipsis';
   function nextCycle(){
@@ -3871,6 +3806,8 @@ $windowAnchorCss
 </script></body></html>
 "@
 }
+
+
 
 function Initialize-TickerWebBrowser([System.Windows.Forms.WebBrowser]$Browser) {
     if($null -eq $Browser){return}
@@ -4023,7 +3960,6 @@ function Restart-BriefingTickerTimer {
     try {
         if($null-ne$script:TickerTimer){$script:TickerTimer.Stop();$script:TickerTimer.Dispose();$script:TickerTimer=$null}
         $script:TickerDirty=$true;$script:TickerIndex=0
-        Clear-TickerPlaybackState
         Update-BriefingTickerLayout
         Refresh-BriefingTickerData $true
         Render-BriefingTicker
@@ -5264,7 +5200,7 @@ function Show-NonoDiagnostics {
             $tickerCount=0;try{$tickerCount=@(Get-BriefingTickerItems).Count}catch{}
             $miniVisible=$false;try{$miniVisible=($script:TickerMiniActive -and $null -ne $script:TickerMiniForm -and $script:TickerMiniForm.Visible)}catch{}
             $box.Text=@"
-노노 위젯 v1.3.6 진단
+노노 위젯 v1.3.7 진단
 
 연결
 - WebView2 준비: $($script:WebView2Ready)
@@ -6881,7 +6817,6 @@ function Show-TickerMiniWindow {
 }
 
 function Hide-TickerMiniWindow {
-    try{[void](Capture-TickerPlaybackState $script:TickerMiniBrowser)}catch{}
     $script:TickerMiniActive=$false
     try{[NonoNative]::StopTaskbarZOrderWatch()}catch{}
     try{if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop();$script:TickerMiniStartupTimer.Dispose();$script:TickerMiniStartupTimer=$null}}catch{}
@@ -6906,7 +6841,6 @@ function Hide-TickerMiniWindow {
 
 function Hide-ToTray {
     Ensure-Tray
-    try{[void](Capture-TickerPlaybackState $TickerBrowser)}catch{}
     $Form.Hide()
     # Tray button hides only the main board.  The floating/docked ticker is the
     # compact replacement view: if enabled and not already visible, create/show
