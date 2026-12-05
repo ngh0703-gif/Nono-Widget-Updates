@@ -143,8 +143,10 @@ public static class NonoNative
     private const int WS_EX_TOPMOST = 0x00000008;
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOREDRAW = 0x0008;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_SHOWWINDOW = 0x0040;
+    private const uint SWP_NOSENDCHANGING = 0x0400;
 
     public static void KeepTopMostNoActivate(Form form)
     {
@@ -162,6 +164,17 @@ public static class NonoNative
             form.Handle, HWND_TOPMOST,
             0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    public static void PulseTopMostNoActivate(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
+        if (!IsWindowVisible(form.Handle)) return;
+        SetWindowPos(
+            form.Handle, HWND_TOPMOST,
+            0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+            SWP_NOREDRAW | SWP_NOSENDCHANGING);
     }
 
     public static bool IsFormNativeVisible(Form form)
@@ -291,8 +304,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.3'
-$script:AppVersion='1.4.3'
+Trace 'START 1.4.4'
+$script:AppVersion='1.4.4'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -7054,6 +7067,16 @@ function Start-TickerMiniHealthGuard {
                 return
             }
 
+            # Windows 11 Explorer can reorder its taskbar above another topmost
+            # window without changing that window's TopMost style bit.  Therefore
+            # a healthy ticker can be fully alive yet visually buried behind the
+            # taskbar.  Quietly reinsert the live ticker at the head of the topmost
+            # z-order on every health tick.  No hide/show, move, resize or redraw.
+            $shouldTop=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
+            if($shouldTop){
+                try{[NonoNative]::PulseTopMostNoActivate($f)}catch{}
+            }
+
             $overflow=[NonoNative]::IsTaskbarOverflowOpen()
             if($overflow){
                 $script:TickerMiniOverflowWasOpen=$true
@@ -7072,7 +7095,6 @@ function Start-TickerMiniHealthGuard {
             try{$nativeVisible=[NonoNative]::IsFormNativeVisible($f)}catch{}
             if(-not $nativeVisible){$reasons.Add('native-hidden')}
 
-            $shouldTop=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
             $nativeTop=$false
             try{$nativeTop=[NonoNative]::IsFormNativeTopMost($f)}catch{}
             if($shouldTop -and -not $nativeTop){$reasons.Add('topmost-lost')}
