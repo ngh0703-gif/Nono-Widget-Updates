@@ -155,6 +155,7 @@ public static class NonoNative
         int X, int Y, int cx, int cy, uint uFlags);
 
     private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+    private static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TOPMOST = 0x00000008;
     private const uint GW_HWNDNEXT = 2;
@@ -193,6 +194,23 @@ public static class NonoNative
             0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
             SWP_NOREDRAW | SWP_NOSENDCHANGING);
+    }
+
+    public static void ForceTopMostAboveTaskbar(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
+        if (!IsWindowVisible(form.Handle)) return;
+
+        uint flags =
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+            SWP_NOREDRAW | SWP_NOSENDCHANGING;
+
+        // Merely setting HWND_TOPMOST again is not enough on Windows 11 when
+        // Explorer has moved Shell_TrayWnd ahead of an already-topmost window.
+        // Toggle out of and back into the topmost band to force a real Z-order
+        // reinsertion without activating, moving, resizing or redrawing it.
+        SetWindowPos(form.Handle, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+        SetWindowPos(form.Handle, HWND_TOPMOST,    0, 0, 0, 0, flags);
     }
 
     public static bool IsFormNativeVisible(Form form)
@@ -376,8 +394,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.5'
-$script:AppVersion='1.4.5'
+Trace 'START 1.4.6'
+$script:AppVersion='1.4.6'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -6995,10 +7013,11 @@ function Ensure-TickerMiniWindow {
     })
 
     $f.Add_VisibleChanged({
+        param($sender,$e)
         try{
-            $st=[NonoNative]::DescribeFormState($f)
+            $st=[NonoNative]::DescribeFormState($sender)
             Log ('mini ticker VisibleChanged: '+$st+' active='+$script:TickerMiniActive+' lastHide='+$script:TickerMiniLastHideReason)
-            if($script:TickerMiniActive -and -not $f.Visible){
+            if($script:TickerMiniActive -and -not $sender.Visible){
                 Log 'mini ticker unexpected Visible=false; health guard will restore it'
             }
         }catch{}
@@ -7168,25 +7187,35 @@ function Start-TickerMiniHealthGuard {
                 Log ('mini ticker native state: '+$nativeState+' active='+$script:TickerMiniActive+' mainVisible='+$Form.Visible)
             }
 
-            # Windows 11 Explorer can reorder its taskbar above another topmost
-            # window without changing that window's TopMost style bit.  Therefore
-            # a healthy ticker can be fully alive yet visually buried behind the
-            # taskbar.  Quietly reinsert the live ticker at the head of the topmost
-            # z-order on every health tick.  No hide/show, move, resize or redraw.
-            $shouldTop=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
-            if($shouldTop){
-                try{[NonoNative]::PulseTopMostNoActivate($f)}catch{}
-            }
-
             $overflow=[NonoNative]::IsTaskbarOverflowOpen()
             if($overflow){
                 $script:TickerMiniOverflowWasOpen=$true
-                # Do not fight the live overflow popup. Once it actually becomes
-                # hidden, the next tick reasserts the independent ticker.
+                # Do not cover the live hidden-icons overflow popup.
                 return
             }
 
+            # The v1.4.5 diagnostic proved the disappearing ticker remained
+            # Visible, native-visible and TopMost, while Shell_TrayWnd sat above
+            # it in the actual Z-order (zVsTaskbar=-1).  Repair that exact state.
+            $shouldTop=([bool]$script:S.TrayTickerDocked -or [bool]$script:S.TrayTickerTopMost)
+            $taskbarZBefore=0
+            try{$taskbarZBefore=[NonoNative]::GetFormTaskbarZOrder($f)}catch{}
+            $forcedTaskbarRecovery=$false
+            if($shouldTop -and $taskbarZBefore -lt 0){
+                try{
+                    [NonoNative]::ForceTopMostAboveTaskbar($f)
+                    $forcedTaskbarRecovery=$true
+                }catch{
+                    Log ('mini ticker taskbar z-order force failed: '+$_.Exception.Message)
+                }
+            }
+
             $reasons=New-Object System.Collections.Generic.List[string]
+            if($forcedTaskbarRecovery){
+                $taskbarZAfter=0
+                try{$taskbarZAfter=[NonoNative]::GetFormTaskbarZOrder($f)}catch{}
+                $reasons.Add(('taskbar-zorder '+$taskbarZBefore+'->'+$taskbarZAfter))
+            }
             $closedOverflow=[bool]$script:TickerMiniOverflowWasOpen
             $script:TickerMiniOverflowWasOpen=$false
             if($closedOverflow){$reasons.Add('overflow-closed')}
