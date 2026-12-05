@@ -243,6 +243,7 @@ public static class NonoNative
         // For popup_parented mode, SetParent may report a null previous parent
         // even when the call is accepted. Position/paint success is authoritative.
         SetParent(hwnd, tray);
+        if (GetParent(hwnd) != tray) return false;
 
         Point p = new Point(screenX, screenY);
         if (!ScreenToClient(tray, ref p)) return false;
@@ -515,8 +516,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.8'
-$script:AppVersion='1.4.8'
+Trace 'START 1.4.9'
+$script:AppVersion='1.4.9'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -6938,6 +6939,13 @@ function Apply-MiniTickerVisuals {
 }
 
 
+function Test-NonoTickerRectOnTaskbar([System.Drawing.Rectangle]$Task,[System.Drawing.Rectangle]$Rect) {
+    if($Task.Width -le 0 -or $Task.Height -le 0 -or $Rect.Width -le 0 -or $Rect.Height -le 0){return $false}
+    $cx=$Rect.Left+[int][Math]::Floor($Rect.Width/2.0)
+    $cy=$Rect.Top+[int][Math]::Floor($Rect.Height/2.0)
+    return $Task.Contains([System.Drawing.Point]::new($cx,$cy))
+}
+
 function Get-NonoPseudoDockBounds([System.Drawing.Rectangle]$Task,[System.Drawing.Rectangle]$Current) {
     # Dock visually inside the taskbar while remaining an independent top-level
     # tool window. No SetParent, no Explorer event hooks.
@@ -6965,6 +6973,13 @@ function Update-TickerAutoDockState([bool]$FromMove=$false,[bool]$Persist=$true)
 
         $task=[NonoNative]::GetTaskbarRect()
         $dock=[bool]$script:S.TrayTickerDocked
+
+        if(-not $FromMove -and -not $dock -and -not $script:TickerMiniHosted){
+            if(Test-NonoTickerRectOnTaskbar $task $rr){
+                $dock=$true
+                Log ('mini ticker dock-state recovered from current rect '+$rr.ToString())
+            }
+        }
 
         if($FromMove){
             # The release point alone decides whether to pseudo-dock.
@@ -7245,6 +7260,18 @@ function Position-TickerMiniWindow {
 
     if($x -lt $screen.Bounds.Left -or $x -gt $screen.Bounds.Right-80){$x=$wa.Right-$w-20}
     if($y -lt $screen.Bounds.Top -or $y -gt $screen.Bounds.Bottom-20){$y=$wa.Bottom-$h-20}
+
+    # Migrate stale settings from older builds: if the saved floating rectangle
+    # is physically inside the taskbar, it is a docked ticker regardless of the
+    # stale TrayTickerDocked flag.
+    if(-not [bool]$script:S.TrayTickerDocked -and -not $script:TickerMiniHosted){
+        $task0=[NonoNative]::GetTaskbarRect()
+        $intended=[System.Drawing.Rectangle]::new($x,$y,$w,$h)
+        if(Test-NonoTickerRectOnTaskbar $task0 $intended){
+            $script:S.TrayTickerDocked=$true
+            Log ('mini ticker dock-state migrated from saved rect '+$intended.ToString())
+        }
+    }
 
     $script:TickerMiniMoving=$true
     try{
