@@ -1,5 +1,6 @@
---- v1.3.1/NonoWidget.ps1
-+++ v1.3.2/NonoWidget.ps1
+diff --git a/NonoWidget.ps1 b/NonoWidget.ps1
+--- a/NonoWidget.ps1
++++ b/NonoWidget.ps1
 @@ -237,6 +237,111 @@
          IntPtr hit = WindowFromPoint(p);
          if (hit == IntPtr.Zero) return false;
