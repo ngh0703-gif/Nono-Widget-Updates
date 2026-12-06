@@ -67,7 +67,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.23 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.24 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -100,6 +100,10 @@ if($sourceText -notmatch 'NONO_WINDOW:RESET:'){throw 'Ticker double-click reset 
 if($sourceText -notmatch 'function Reset-TickerMiniDefaultSize'){throw 'Ticker default-size reset helper missing'}
 if($sourceText -notmatch 'function Test-NonoTrayNotificationState'){throw 'Tray alert-state helper missing'}
 if($sourceText -notmatch 'notification suppressed: main status board is visible'){throw 'Main-board alert suppression diagnostic missing'}
+if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Live briefing ticker refresh helper missing'}
+if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
+if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
+if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
 if($sourceText -notmatch "Trace 'START 1\.4\.23'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'function measuredItemWidth\(node\)'){throw 'v1.0 placement width measurement missing'}
 if($sourceText -notmatch 'bx=ax\+measuredItemWidth\(a\)\+gap;'){throw 'v1.0 absolute follower placement missing'}
@@ -110,7 +114,7 @@ if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ti
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.23'''){throw 'v1.4.23 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.23'''){throw 'v1.4.24 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -214,15 +218,23 @@ New-Item -ItemType Directory -Path $rollTemp | Out-Null
 try{
   $script:HistoryDir=$rollTemp
   $script:S=[pscustomobject]@{TickerSourceMode='Recent';TickerBriefingCount=6;TickerOrderMode='Random'}
-  1..7 | ForEach-Object {
+  1..6 | ForEach-Object {
     $i=$_;$raw="🎮 R$i-1`n🛒 R$i-2`n🔥 R$i-3`n▶ R$i-4`n📈 R$i-5"
     [ordered]@{capturedAt=(Get-Date).AddMinutes($i).ToString('o');kind='regular-briefing';hash=('R'+$i);summary=@($raw -split "`n");raw=$raw} | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $rollTemp ("R{0}.json" -f $i)) -Encoding UTF8
   }
   $items=@(Get-BriefingTickerItems)
-  if($items.Count -ne 30){throw "Recent 6 rolling pool expected 30 parts, got $($items.Count)"}
-  if(@($items | Where-Object {$_.Text -like '🎮 R1-*' -or $_.Text -like '🛒 R1-*' -or $_.Text -like '🔥 R1-*' -or $_.Text -like '▶ R1-*' -or $_.Text -like '📈 R1-*'}).Count -ne 0){throw 'Oldest seventh briefing remained inside recent-6 pool'}
+  if($items.Count -ne 30){throw "Initial recent 6 rolling pool expected 30 parts, got $($items.Count)"}
+  if(@($items | Where-Object {$_.Text -like '🎮 R1-*'}).Count -ne 1){throw 'Oldest briefing should still be present before the seventh briefing arrives'}
+
+  $i=7;$raw="🎮 R$i-1`n🛒 R$i-2`n🔥 R$i-3`n▶ R$i-4`n📈 R$i-5"
+  [ordered]@{capturedAt=(Get-Date).AddMinutes($i).ToString('o');kind='regular-briefing';hash=('R'+$i);summary=@($raw -split "`n");raw=$raw} | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $rollTemp 'R7.json') -Encoding UTF8
+
+  $items=@(Get-BriefingTickerItems)
+  if($items.Count -ne 30){throw "Recent 6 rolling pool expected 30 parts after R7, got $($items.Count)"}
+  if(@($items | Where-Object {$_.Text -like '🎮 R1-*' -or $_.Text -like '🛒 R1-*' -or $_.Text -like '🔥 R1-*' -or $_.Text -like '▶ R1-*' -or $_.Text -like '📈 R1-*'}).Count -ne 0){throw 'Oldest seventh briefing remained inside recent-6 pool after live-style refresh'}
+  if(@($items | Where-Object {$_.Text -like '*R7-*'}).Count -ne 5){throw 'Newest briefing did not enter recent-6 pool'}
   if(@($items | Where-Object {[string]$_.Text -match '\[정기브리핑\]'}).Count -gt 0){throw 'Briefing marker leaked into ticker copy'}
-  Write-Host 'PASS: recent-N rolling pool and marker-hidden presentation'
+  Write-Host 'PASS: recent-N rolling pool shifts immediately and marker-hidden presentation'
 } finally {Remove-Item $rollTemp -Recurse -Force -ErrorAction SilentlyContinue}
 
 # Notification identity regression: different message IDs survive identical

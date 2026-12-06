@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.23'
-$script:AppVersion='1.4.23'
+Trace 'START 1.4.24'
+$script:AppVersion='1.4.24'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -449,7 +449,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.23: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.24: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -2121,8 +2121,12 @@ function Accept-NonoRaw([string]$Raw,[string]$SourceUrl,[bool]$AllowNotify=$true
         $script:LastAcceptedAt=Get-Date
         try { Set-Content -Path $WebView2LatestPath -Value $newRaw -Encoding UTF8 } catch {}
 
+        $savedHistoryPath=''
         if($AllowNotify){
-            [void](Save-HistoryEntry $newRaw $script:MainSummaryLines $Source $SourceUrl $MessageTimestamp $MessageId $ConversationId $MessageTimestamp)
+            $savedHistoryPath=[string](Save-HistoryEntry $newRaw $script:MainSummaryLines $Source $SourceUrl $MessageTimestamp $MessageId $ConversationId $MessageTimestamp)
+            if(-not [string]::IsNullOrWhiteSpace($savedHistoryPath) -and (Test-NonoBriefingContent $newRaw $script:MainSummaryLines)){
+                try{ Refresh-TickersAfterLiveBriefing }catch{ Log ('live briefing ticker refresh failed: '+$_.Exception.Message) }
+            }
         }
 
         if($AllowNotify -and $script:StartupComplete){
@@ -3353,6 +3357,48 @@ function Refresh-TickersAfterHistoryPreference {
     try{Refresh-BriefingTickerData $true}catch{}
     try{if($Form.Visible){Render-BriefingTicker}}catch{}
     try{if($script:TickerMiniState -ne 'Hidden' -and $script:TickerMiniState -ne 'Error'){Start-MiniTickerAnimation}}catch{}
+}
+
+function Refresh-TickersAfterLiveBriefing {
+    # Live regular-briefing saves are the only trigger.  Do not add polling:
+    # recovery/import paths may save many historical records in one batch.
+    $oldPath=''
+    $oldBriefingId=''
+    $oldPart=0
+    try{
+        if($null -ne $script:TickerCurrentItem){
+            $oldPath=[string]$script:TickerCurrentItem.HistoryPath
+            $oldBriefingId=[string]$script:TickerCurrentItem.BriefingId
+            $oldPart=[int]$script:TickerCurrentItem.PartIndex
+        }
+    }catch{}
+
+    $script:TickerDirty=$true
+    try{Refresh-BriefingTickerData $true}catch{Log ('live briefing pool rebuild failed: '+$_.Exception.Message)}
+
+    $keepIndex=-1
+    if($oldPart -gt 0 -and (-not [string]::IsNullOrWhiteSpace($oldPath) -or -not [string]::IsNullOrWhiteSpace($oldBriefingId))){
+        for($i=0;$i -lt @($script:TickerItems).Count;$i++){
+            $it=$script:TickerItems[$i]
+            if($null -eq $it){continue}
+            $samePart=([int]$it.PartIndex -eq $oldPart)
+            $samePath=(-not [string]::IsNullOrWhiteSpace($oldPath) -and [string]::Equals([string]$it.HistoryPath,$oldPath,[System.StringComparison]::OrdinalIgnoreCase))
+            $sameBriefing=(-not [string]::IsNullOrWhiteSpace($oldBriefingId) -and [string]::Equals([string]$it.BriefingId,$oldBriefingId,[System.StringComparison]::Ordinal))
+            if($samePart -and ($samePath -or $sameBriefing)){$keepIndex=$i;break}
+        }
+    }
+
+    if($keepIndex -ge 0){[void](Set-CurrentTickerIndex $keepIndex)}
+    else{[void](Set-CurrentTickerIndex 0)}
+    Clear-TickerPlaybackState
+
+    try{if($Form.Visible){Render-BriefingTicker}}catch{Log ('live briefing main ticker render failed: '+$_.Exception.Message)}
+    try{
+        if($script:TickerMiniState -ne 'Hidden' -and $script:TickerMiniState -ne 'Error'){
+            Start-MiniTickerAnimation
+        }
+    }catch{Log ('live briefing mini ticker render failed: '+$_.Exception.Message)}
+    Log ('live briefing ticker pool refreshed items='+@($script:TickerItems).Count+' keepIndex='+$keepIndex+' recent='+[int]$script:S.TickerBriefingCount)
 }
 
 function Show-HistoryTickerPartSelector([string]$Path,[System.Windows.Forms.IWin32Window]$Owner) {

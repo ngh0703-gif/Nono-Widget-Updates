@@ -255,6 +255,23 @@ class TickerContractTests(unittest.TestCase):
         self.assertRegex(SOURCE, r"\$selected=@\(\$entries \| Select-Object -First \$n\)")
         self.assertIn("TickerBriefingCount", SOURCE)
 
+    def test_live_briefing_save_immediately_rebuilds_recent_n_pool(self):
+        accept = re.search(r"function Accept-NonoRaw.*?function Stop-WebViewObserverInstallTimer", SOURCE, re.S)
+        self.assertIsNotNone(accept)
+        body = accept.group(0)
+        self.assertIn("$savedHistoryPath=[string](Save-HistoryEntry", body)
+        self.assertIn("Test-NonoBriefingContent $newRaw $script:MainSummaryLines", body)
+        self.assertIn("Refresh-TickersAfterLiveBriefing", body)
+
+        helper = re.search(r"function Refresh-TickersAfterLiveBriefing.*?function Show-HistoryTickerPartSelector", SOURCE, re.S)
+        self.assertIsNotNone(helper)
+        helper_body = helper.group(0)
+        self.assertIn("Refresh-BriefingTickerData $true", helper_body)
+        self.assertIn("Set-CurrentTickerIndex $keepIndex", helper_body)
+        self.assertIn("Clear-TickerPlaybackState", helper_body)
+        self.assertIn("Start-MiniTickerAnimation", helper_body)
+        self.assertIn("Do not add polling", helper_body)
+
     def test_docked_resize_snaps_adjacent_to_taskbar_and_drag_can_undock(self):
         auto = re.search(r"function Update-TickerAutoDockState.*?function Ensure-TickerMiniWindow", SOURCE, re.S)
         self.assertIsNotNone(auto)
@@ -365,7 +382,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.23'", SOURCE)
+        self.assertIn("Trace 'START 1.4.24'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -588,7 +605,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.23'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.24'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
