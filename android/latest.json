@@ -1,7 +1,7 @@
 {
-  "versionCode": 104,
-  "versionName": "1.0.4",
-  "apkUrl": "https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/android/Nono_StatusBoard_v1.0.4.apk",
-  "sha256": "b7c23159dfa49593a2be3d7cec4c50a737477863ae0945c434740fd8bcb8cab1",
-  "notes": "큰 글씨 겹침을 수정하고 최근 브리핑 6회 기반 1줄 가로/세로 전광판을 추가했습니다."
+  "versionCode": 105,
+  "versionName": "1.0.5",
+  "apkUrl": "https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/android/Nono_StatusBoard_v1.0.5.apk",
+  "sha256": "f49a2e8a0e5b0262cbb2eb1b2e137299c391f1ec2e0cd314b7f6ce2c7cf32b60",
+  "notes": "최근 브리핑 6회의 파트를 무작위로 재생하고 1줄/2줄 전광판 선택을 추가했습니다."
 }
