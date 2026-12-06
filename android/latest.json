@@ -1,7 +1,7 @@
 {
-  "versionCode": 103,
-  "versionName": "1.0.3",
-  "apkUrl": "https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/android/Nono_StatusBoard_v1.0.3.apk",
-  "sha256": "5defa1ae9539b5db238c08f4cfccd4bf1f1994c4768aa65ad6140033988f3530",
-  "notes": "글씨 크기 설정 상한을 18sp에서 30sp로 확대했습니다."
+  "versionCode": 104,
+  "versionName": "1.0.4",
+  "apkUrl": "https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/android/Nono_StatusBoard_v1.0.4.apk",
+  "sha256": "b7c23159dfa49593a2be3d7cec4c50a737477863ae0945c434740fd8bcb8cab1",
+  "notes": "큰 글씨 겹침을 수정하고 최근 브리핑 6회 기반 1줄 가로/세로 전광판을 추가했습니다."
 }
