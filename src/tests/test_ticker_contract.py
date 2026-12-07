@@ -119,6 +119,7 @@ class TickerContractTests(unittest.TestCase):
 
     def test_history_binding_restores_stable_row_flow(self):
         self.assertIn("function Fill-HistoryBoardGrid", SOURCE)
+        self.assertIn("Get-HistoryRecordCapturedAt $o $f.LastWriteTime", SOURCE)
         self.assertIn("$stats=Fill-HistoryBoardGrid $grid $filter $t", SOURCE)
         self.assertIn("$x=[bool]$_.Data.tickerExcluded", SOURCE)
         self.assertIn("if($x){1}else{0}", SOURCE)
@@ -265,6 +266,30 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("function Clean-TickerSummaryPiece", body)
         self.assertIn("^[\\s\\*\\-_#>~·•]+$", body)
         self.assertIn("$s=Clean-TickerSummaryPiece ([string]$line)", body)
+
+    def test_history_time_and_retention_contract(self):
+        for token in (
+            "function Convert-NonoHistoryDate",
+            "function Get-HistoryRecordCapturedAt",
+            "function Repair-HistoryTimestamps",
+            "function Invoke-HistoryRetentionCleanup",
+            "HistoryAutoDeleteEnabled = $false",
+            "HistoryAutoDeleteValue = 24",
+            "HistoryAutoDeleteUnit = 'Hours'",
+            "$RetentionCheck.Text='기록 자동삭제'",
+            "$RetentionHint.Text='지난 기록 삭제 · ★ 보존 기록 제외'",
+            "$pin.Text='기록 보존'",
+            "historyPinned",
+            "try{[void](Repair-HistoryTimestamps)}catch{}",
+        ):
+            self.assertIn(token, SOURCE)
+        current = re.search(r"function Save-CurrentAnswerForHistoryBoard.*?function Show-MainPanelFromHistoryRecord", SOURCE, re.S)
+        self.assertIsNotNone(current)
+        self.assertIn("$captured=[string]$script:MainMessageTimestamp", current.group(0))
+        save = re.search(r"function Save-HistoryEntry.*?function Test-NonoTrayNotificationState", SOURCE, re.S)
+        self.assertIsNotNone(save)
+        self.assertIn("Convert-NonoHistoryDate $CapturedAt $now", save.group(0))
+        self.assertNotIn("$now=$parsed.ToLocalTime()", save.group(0))
 
     def test_history_board_has_candidate_preview_button(self):
         self.assertIn("function Show-TickerPoolPreview($Owner=$null)", SOURCE)
@@ -428,7 +453,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.30'", SOURCE)
+        self.assertIn("Trace 'START 1.4.31'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -686,7 +711,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.30'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.31'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

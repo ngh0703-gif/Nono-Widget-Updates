@@ -10,6 +10,7 @@ if($errors.Count -gt 0){ throw ('PowerShell syntax error: '+$errors[0].Message) 
 $needed=@(
   'Remove-NonoBriefingMarker','Split-CompactSummaryByUnicodeSymbol','Split-NonoSummaryParts','Normalize-SummaryLines',
   'Test-NonoLeadingPartMarker','Test-NonoBriefingContent','Test-HistoryRecordRegularBriefing','Get-HistoryTickerExcludedParts','Get-HistoryTickerSummaryLines',
+  'Convert-NonoHistoryDate','Get-HistoryRecordCapturedAt','Test-HistoryPinnedRecord','Set-HistoryPinned','Repair-HistoryTimestamps','Invoke-HistoryRetentionCleanup',
   'Get-TickerBriefingRecords','Select-TickerBriefingWindow','Get-BriefingTickerItems','Get-TickerPoolManageRows',
   'Get-TickerSpeedValues','Get-NextTickerIndex','Set-CurrentTickerIndex','Fill-HistoryBoardGrid',
   'Get-NonoHash','Get-NonoEventKey','Test-AndRememberNonoEvent','Test-HistoryMatch','Save-HistoryEntry',
@@ -80,7 +81,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.30 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.31 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -117,7 +118,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.30'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.31'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -136,11 +137,15 @@ if($sourceText -notmatch '실제 브리핑 ' -or $sourceText -notmatch '재생 �
 if($sourceText -notmatch '\$context=@\(\$activeContext \+ \$excludedContext\)'){throw 'Excluded candidate briefings are not grouped at the bottom'}
 if(-not $sourceText.Contains("$" + "poolPreview.Text='후보 미리보기'")){throw 'History-board candidate preview button missing'}
 if($sourceText -notmatch 'Show-TickerPoolPreview \$dlg'){throw 'History-board candidate preview button is not wired'}
+if($sourceText -notmatch 'HistoryAutoDeleteEnabled = \$false'){throw 'History auto-delete must default OFF'}
+if($sourceText -notmatch "\$RetentionCheck\.Text='기록 자동삭제'"){throw 'History retention settings UI missing'}
+if($sourceText -notmatch "\$pin\.Text='기록 보존'"){throw 'History preserve button missing'}
+if($sourceText -notmatch 'function Repair-HistoryTimestamps'){throw 'History timestamp repair function missing'}
 if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch 'history preference ticker pool refreshed'){throw 'Immediate ticker preference refresh contract missing'}
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.30'''){throw 'v1.4.30 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.31'''){throw 'v1.4.31 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -301,6 +306,40 @@ try{
   Write-Host 'PASS: candidate/runtime recent-N parity, excluded context bottom-sort, rank display, active backfill'
 } finally {Remove-Item $poolTemp -Recurse -Force -ErrorAction SilentlyContinue}
 
+# History timestamp regression: a local DateTime must not receive another
+# timezone conversion, and messageTimestamp is authoritative over bad capturedAt.
+$localInput=[datetime]::SpecifyKind([datetime]'2026-12-07 18:03:22',[System.DateTimeKind]::Local)
+$localOut=Convert-NonoHistoryDate $localInput [datetime]::MinValue
+if($localOut.Ticks -ne $localInput.Ticks){throw 'Local history timestamp shifted during conversion'}
+$bad=[pscustomobject]@{
+  capturedAt='2026-12-08T03:03:22+09:00'
+  messageTimestamp='2026-12-07T08:01:38Z'
+}
+$effective=Get-HistoryRecordCapturedAt $bad [datetime]::MinValue
+$expected=Convert-NonoHistoryDate '2026-12-07T08:01:38Z' [datetime]::MinValue
+if($effective.Ticks -ne $expected.Ticks){throw 'History record did not prefer original messageTimestamp'}
+
+$retainTemp=Join-Path ([IO.Path]::GetTempPath()) ('NonoRetention_'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $retainTemp | Out-Null
+try{
+  $script:HistoryDir=$retainTemp
+  $script:LastHistoryCleanupAt=[datetime]::MinValue
+  $script:S=[pscustomobject]@{HistoryAutoDeleteEnabled=$true;HistoryAutoDeleteValue=2;HistoryAutoDeleteUnit='Hours'}
+  $old=(Get-Date).AddHours(-4)
+  $fresh=(Get-Date).AddMinutes(-30)
+  [ordered]@{capturedAt=$old.ToString('o');raw='old';historyPinned=$false} | ConvertTo-Json | Set-Content (Join-Path $retainTemp 'old.json') -Encoding UTF8
+  [ordered]@{capturedAt=$old.ToString('o');raw='pinned';historyPinned=$true} | ConvertTo-Json | Set-Content (Join-Path $retainTemp 'pinned.json') -Encoding UTF8
+  [ordered]@{capturedAt=$fresh.ToString('o');raw='fresh';historyPinned=$false} | ConvertTo-Json | Set-Content (Join-Path $retainTemp 'fresh.json') -Encoding UTF8
+  [void](Invoke-HistoryRetentionCleanup $true)
+  if(Test-Path (Join-Path $retainTemp 'old.json')){throw 'Expired unpinned history was not deleted'}
+  if(-not(Test-Path (Join-Path $retainTemp 'pinned.json'))){throw 'Pinned history was deleted by retention'}
+  if(-not(Test-Path (Join-Path $retainTemp 'fresh.json'))){throw 'Fresh history was deleted by retention'}
+  Set-HistoryPinned (Join-Path $retainTemp 'pinned.json') $false
+  $pinObj=Get-Content (Join-Path $retainTemp 'pinned.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  if(Test-HistoryPinnedRecord $pinObj){throw 'History preserve toggle did not clear pinned state'}
+  Write-Host 'PASS: local timestamp no-double-conversion, message-time preference, retention delete/preserve'
+} finally {Remove-Item $retainTemp -Recurse -Force -ErrorAction SilentlyContinue}
+
 # Notification identity regression: different message IDs survive identical
 # text, while the same ID is deduplicated.
 $script:SeenMessageKeys=[System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
@@ -414,7 +453,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.30 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.31 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -451,7 +490,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.30'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.31'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -474,7 +513,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.30'''){throw 'v1.4.30 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.31'''){throw 'v1.4.31 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
