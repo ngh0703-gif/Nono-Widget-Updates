@@ -270,8 +270,13 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$s=Remove-NonoBriefingMarker", SOURCE)
 
     def test_recent_n_is_a_rolling_briefing_window(self):
-        self.assertIn("Rolling window: every refresh uses exactly the newest N regular", SOURCE)
-        self.assertRegex(SOURCE, r"\$selected=@\(\$entries \| Select-Object -First \$n\)")
+        selector = re.search(r"function Select-TickerBriefingWindow.*?function Get-BriefingTickerItems", SOURCE, re.S)
+        self.assertIsNotNone(selector)
+        self.assertRegex(selector.group(0), r"return @\(\$arr \| Select-Object -First \$n\)")
+        runtime = re.search(r"function Get-BriefingTickerItems.*?function Set-CurrentTickerIndex", SOURCE, re.S)
+        self.assertIsNotNone(runtime)
+        self.assertIn("Get-TickerBriefingRecords $false", runtime.group(0))
+        self.assertIn("Select-TickerBriefingWindow $entries", runtime.group(0))
         self.assertIn("TickerBriefingCount", SOURCE)
 
     def test_live_briefing_save_immediately_rebuilds_recent_n_pool(self):
