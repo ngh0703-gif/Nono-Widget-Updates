@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.27'
-$script:AppVersion='1.4.27'
+Trace 'START 1.4.28'
+$script:AppVersion='1.4.28'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -449,7 +449,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.27: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.28: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -3385,10 +3385,14 @@ function Sync-MainPanelToLatestActiveBriefing {
 
 function Refresh-TickersAfterHistoryPreference {
     # Ticker visibility is independent from the personal status board.
+    # Preference changes must invalidate the v2 continuous-strip queue before
+    # rebuilding, otherwise removed items may remain visible until old state dies.
     $script:TickerDirty=$true
+    Clear-TickerPlaybackState
     try{Refresh-BriefingTickerData $true}catch{}
     try{if($Form.Visible){Render-BriefingTicker}}catch{}
     try{if($script:TickerMiniState -ne 'Hidden' -and $script:TickerMiniState -ne 'Error'){Start-MiniTickerAnimation}}catch{}
+    Log ('history preference ticker pool refreshed items='+@($script:TickerItems).Count)
 }
 
 function Refresh-TickersAfterLiveBriefing {
@@ -3576,34 +3580,24 @@ function Get-HistoryTickerSummaryLines($Record) {
 }
 
 
-function Get-BriefingTickerItems {
-    $result=@()
-    try {
-        if(-not (Test-Path $HistoryDir)){ return @() }
-
-        $entries=@()
-        $files=@(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue)
-
-        foreach($f in $files){
-            try {
+function Get-TickerBriefingRecords([bool]$IncludeWholeExcluded=$false) {
+    $records=New-Object System.Collections.Generic.List[object]
+    try{
+        if(-not(Test-Path $HistoryDir)){return @()}
+        foreach($f in @(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue)){
+            try{
                 $o=Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-                if(-not (Test-HistoryRecordRegularBriefing $o)){
+                if(-not(Test-HistoryRecordRegularBriefing $o)){
                     Log ("ticker non-briefing skipped file=" + $f.Name)
                     continue
                 }
+
                 $wholeExcluded=$false
                 try{$wholeExcluded=[bool]$o.tickerExcluded}catch{}
-                if($wholeExcluded){
+                if($wholeExcluded -and -not $IncludeWholeExcluded){
                     Log ("ticker user-excluded briefing file=" + $f.Name)
                     continue
                 }
-                $excludedParts=@(Get-HistoryTickerExcludedParts $o)
-                $dt=$f.LastWriteTime
-                try{
-                    if(-not [string]::IsNullOrWhiteSpace([string]$o.capturedAt)){
-                        $dt=[datetime]::Parse([string]$o.capturedAt)
-                    }
-                }catch{}
 
                 $lines=@(Get-HistoryTickerSummaryLines $o)
                 if($lines.Count -eq 0){
@@ -3611,55 +3605,88 @@ function Get-BriefingTickerItems {
                     continue
                 }
 
+                $dt=$f.LastWriteTime
+                try{
+                    if(-not [string]::IsNullOrWhiteSpace([string]$o.capturedAt)){
+                        $dt=[datetime]::Parse([string]$o.capturedAt)
+                    }
+                }catch{}
+
                 $briefingId=[string]$o.eventId
                 if([string]::IsNullOrWhiteSpace($briefingId)){$briefingId=[string]$o.hash}
-                if([string]::IsNullOrWhiteSpace($briefingId)){ $briefingId=[IO.Path]::GetFileNameWithoutExtension($f.Name) }
+                if([string]::IsNullOrWhiteSpace($briefingId)){$briefingId=[IO.Path]::GetFileNameWithoutExtension($f.Name)}
                 $rawHash=[string]$o.hash
                 if([string]::IsNullOrWhiteSpace($rawHash)){
                     try{$rawHash=Get-NonoHash ([string]$o.raw)}catch{}
                 }
-                $entries += [pscustomobject]@{
+
+                $records.Add([pscustomobject]@{
                     Path=$f.FullName
+                    Data=$o
                     BriefingId=$briefingId
                     CapturedAt=$dt
                     RawHash=$rawHash
-                    Lines=$lines
-                    ExcludedParts=@($excludedParts)
-                }
-                Log ("ticker history accepted file=" + $f.Name + " parts=" + $lines.Count + " :: " + (($lines | ForEach-Object {[string]$_}) -join " || "))
+                    Lines=@($lines)
+                    ExcludedParts=@(Get-HistoryTickerExcludedParts $o)
+                    WholeExcluded=[bool]$wholeExcluded
+                })
             }catch{
                 Log ("ticker history parse skipped: " + $f.Name + " :: " + $_.Exception.ToString())
             }
         }
 
-        $entries=@($entries | Sort-Object CapturedAt -Descending)
-
-        # Collapse legacy cross-path duplicates already on disk so they do not
-        # consume two slots in the recent-N rolling window.
-        $uniqueEntries=New-Object System.Collections.Generic.List[object]
-        foreach($entry in $entries){
-            $dup=$false
-            if(-not [string]::IsNullOrWhiteSpace([string]$entry.RawHash)){
-                foreach($kept in $uniqueEntries){
-                    if([string]$kept.RawHash -eq [string]$entry.RawHash -and [Math]::Abs((([datetime]$kept.CapturedAt)-([datetime]$entry.CapturedAt)).TotalSeconds) -le 120){$dup=$true;break}
+        $ordered=@($records.ToArray() | Sort-Object CapturedAt -Descending)
+        $unique=New-Object System.Collections.Generic.List[object]
+        foreach($rec in $ordered){
+            $dupIndex=-1
+            if(-not [string]::IsNullOrWhiteSpace([string]$rec.RawHash)){
+                for($i=0;$i -lt $unique.Count;$i++){
+                    $kept=$unique[$i]
+                    if([string]$kept.RawHash -eq [string]$rec.RawHash -and [Math]::Abs((([datetime]$kept.CapturedAt)-([datetime]$rec.CapturedAt)).TotalSeconds) -le 120){
+                        $dupIndex=$i
+                        break
+                    }
                 }
             }
-            if(-not $dup){$uniqueEntries.Add($entry)}
-            else{Log ('ticker duplicate collapsed path=' + [IO.Path]::GetFileName([string]$entry.Path))}
+            if($dupIndex -lt 0){
+                $unique.Add($rec)
+            }else{
+                # Candidate management may include excluded rows for context.
+                # If a legacy duplicate exists, prefer the active copy so the
+                # excluded clone never hides a playable briefing.
+                if($IncludeWholeExcluded -and [bool]$unique[$dupIndex].WholeExcluded -and -not [bool]$rec.WholeExcluded){
+                    $unique[$dupIndex]=$rec
+                }
+                Log ('ticker duplicate collapsed path=' + [IO.Path]::GetFileName([string]$rec.Path))
+            }
         }
-        $entries=@($uniqueEntries.ToArray())
+        return @($unique.ToArray())
+    }catch{
+        Log ('ticker briefing-record load failed: '+$_.Exception.ToString())
+        return @()
+    }
+}
 
-        if([string]$script:S.TickerSourceMode -eq 'Today'){
-            $today=(Get-Date).Date
-            $selected=@($entries | Where-Object { $_.CapturedAt.Date -eq $today })
-        }else{
-            $n=[Math]::Max(1,[Math]::Min(20,[int]$script:S.TickerBriefingCount))
-            # Rolling window: every refresh uses exactly the newest N regular
-            # briefings. A new briefing automatically pushes the oldest one
-            # outside the ticker pool; every visible part of those N is eligible
-            # for sequential/random playback.
-            $selected=@($entries | Select-Object -First $n)
-        }
+function Select-TickerBriefingWindow([object[]]$Entries) {
+    $arr=@($Entries)
+    if([string]$script:S.TickerSourceMode -eq 'Today'){
+        $today=(Get-Date).Date
+        return @($arr | Where-Object {$_.CapturedAt.Date -eq $today})
+    }
+    $n=[Math]::Max(1,[Math]::Min(20,[int]$script:S.TickerBriefingCount))
+    return @($arr | Select-Object -First $n)
+}
+
+function Get-BriefingTickerItems {
+    $result=@()
+    try {
+        if(-not(Test-Path $HistoryDir)){return @()}
+
+        # Runtime and candidate management share the same active-record selector.
+        # Whole-excluded/non-briefing records are removed before the recent-N
+        # window is cut, so an excluded briefing never consumes one of N slots.
+        $entries=@(Get-TickerBriefingRecords $false)
+        $selected=@(Select-TickerBriefingWindow $entries)
 
         $tmp=New-Object System.Collections.Generic.List[object]
         foreach($entry in $selected){
@@ -3684,14 +3711,15 @@ function Get-BriefingTickerItems {
         }
 
         $result=@($tmp.ToArray())
-        Log ("ticker item build historyFiles=" + $files.Count + " accepted=" + $entries.Count + " selected=" + $selected.Count + " items=" + $result.Count)
+        $historyFiles=0
+        try{$historyFiles=@(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue).Count}catch{}
+        Log ("ticker item build historyFiles=" + $historyFiles + " accepted=" + $entries.Count + " selected=" + $selected.Count + " items=" + $result.Count)
     }catch{
         Log ("ticker items load failed: " + $_.Exception.ToString())
     }
-    # Let PowerShell enumerate the items normally.  The old unary-comma return
-    # could turn the complete part array into one nested ticker item.
     return $result
 }
+
 
 function Set-CurrentTickerIndex([int]$Index) {
     $count=@($script:TickerItems).Count
@@ -5418,48 +5446,46 @@ function Format-NonoDiagTime([datetime]$Value){
 function Get-TickerPoolManageRows {
     $rows=New-Object System.Collections.Generic.List[object]
     try{
-        $records=New-Object System.Collections.Generic.List[object]
-        foreach($f in @(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue)){
-            try{
-                $o=Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-                if(-not(Test-HistoryRecordRegularBriefing $o)){continue}
-                $dt=$f.LastWriteTime
-                try{if(-not [string]::IsNullOrWhiteSpace([string]$o.capturedAt)){$dt=[datetime]::Parse([string]$o.capturedAt)}}catch{}
-                $hash=[string]$o.hash
-                if([string]::IsNullOrWhiteSpace($hash)){try{$hash=Get-NonoHash ([string]$o.raw)}catch{}}
-                $records.Add([pscustomobject]@{Path=$f.FullName;Data=$o;CapturedAt=$dt;RawHash=$hash})
-            }catch{}
+        # Active pool is calculated by exactly the same functions as playback.
+        $activeRecords=@(Get-TickerBriefingRecords $false)
+        $selected=@(Select-TickerBriefingWindow $activeRecords)
+
+        $rankByPath=@{}
+        for($i=0;$i -lt $selected.Count;$i++){
+            $rankByPath[[string]$selected[$i].Path]=($i+1)
         }
-        $ordered=@($records.ToArray() | Sort-Object CapturedAt -Descending)
-        $unique=New-Object System.Collections.Generic.List[object]
-        foreach($rec in $ordered){
-            $dup=$false
-            if(-not [string]::IsNullOrWhiteSpace([string]$rec.RawHash)){
-                foreach($kept in $unique){
-                    if([string]$kept.RawHash -eq [string]$rec.RawHash -and [Math]::Abs((([datetime]$kept.CapturedAt)-([datetime]$rec.CapturedAt)).TotalSeconds) -le 120){$dup=$true;break}
-                }
-            }
-            if(-not $dup){$unique.Add($rec)}
-        }
-        $arr=@($unique.ToArray())
+
+        # Keep whole-excluded briefings visible as context so the user can see
+        # "제외" and re-include them, but they do not consume a recent-N rank.
+        $allRecords=@(Get-TickerBriefingRecords $true)
         if([string]$script:S.TickerSourceMode -eq 'Today'){
             $today=(Get-Date).Date
-            $arr=@($arr | Where-Object {$_.CapturedAt.Date -eq $today})
+            $context=@($allRecords | Where-Object {$_.CapturedAt.Date -eq $today})
         }else{
             $n=[Math]::Max(1,[Math]::Min(20,[int]$script:S.TickerBriefingCount))
-            $arr=@($arr | Select-Object -First $n)
+            if($selected.Count -ge $n -and $selected.Count -gt 0){
+                $cutoff=[datetime]$selected[$selected.Count-1].CapturedAt
+                $context=@($allRecords | Where-Object {$_.CapturedAt -ge $cutoff})
+            }else{
+                $context=@($allRecords)
+            }
         }
-        foreach($rec in $arr){
-            $o=$rec.Data
-            $whole=$false;try{$whole=[bool]$o.tickerExcluded}catch{}
-            $excluded=@(Get-HistoryTickerExcludedParts $o)
-            $parts=@(Get-HistoryTickerSummaryLines $o)
+
+        foreach($rec in $context){
+            $path=[string]$rec.Path
+            $inPool=$rankByPath.ContainsKey($path)
+            $rankText=if($inPool){('#'+[int]$rankByPath[$path])}elseif([bool]$rec.WholeExcluded){'제외'}else{'대기'}
+            $parts=@($rec.Lines)
             for($i=0;$i -lt $parts.Count -and $i -lt 7;$i++){
+                $partNo=$i+1
                 $rows.Add([pscustomobject]@{
-                    Enabled=(-not $whole -and -not($excluded -contains ($i+1)))
-                    Path=[string]$rec.Path
+                    Enabled=($inPool -and -not [bool]$rec.WholeExcluded -and -not(@($rec.ExcludedParts) -contains $partNo))
+                    WindowRank=$rankText
+                    InPool=[bool]$inPool
+                    WholeExcluded=[bool]$rec.WholeExcluded
+                    Path=$path
                     CapturedAt=[datetime]$rec.CapturedAt
-                    PartIndex=($i+1)
+                    PartIndex=$partNo
                     Text=[string]$parts[$i]
                 })
             }
@@ -5468,6 +5494,7 @@ function Get-TickerPoolManageRows {
     return @($rows.ToArray())
 }
 
+
 function Show-TickerPoolPreview {
     try{
         $rows=@(Get-TickerPoolManageRows)
@@ -5475,8 +5502,8 @@ function Show-TickerPoolPreview {
         $f.Text='노노 전광판 후보 관리'
         $f.Font=Safe-Font 'Malgun Gothic' 9
         $f.StartPosition=[System.Windows.Forms.FormStartPosition]::CenterParent
-        $f.ClientSize=New-Object System.Drawing.Size(920,560)
-        $f.MinimumSize=New-Object System.Drawing.Size(720,430)
+        $f.ClientSize=New-Object System.Drawing.Size(980,560)
+        $f.MinimumSize=New-Object System.Drawing.Size(760,430)
 
         $root=New-Object System.Windows.Forms.TableLayoutPanel
         $root.Dock=[System.Windows.Forms.DockStyle]::Fill;$root.RowCount=3;$root.ColumnCount=1;$root.Padding=New-Object System.Windows.Forms.Padding(8)
@@ -5484,22 +5511,28 @@ function Show-TickerPoolPreview {
         [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
         [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,42)))
         $f.Controls.Add($root)
+
         $mode=if([string]$script:S.TickerSourceMode -eq 'Today'){'오늘 브리핑'}else{"최근 $([int]$script:S.TickerBriefingCount)회"}
+        $activePaths=@($rows | Where-Object {$_.InPool} | Select-Object -ExpandProperty Path -Unique)
+        $excludedPaths=@($rows | Where-Object {$_.WholeExcluded} | Select-Object -ExpandProperty Path -Unique)
+        $playParts=@($rows | Where-Object {$_.Enabled}).Count
         $info=New-Object System.Windows.Forms.Label
-        $info.Text="전광판 풀: $mode / 체크된 파트만 재생됩니다."
+        $info.Text=("$mode · 실제 브리핑 "+$activePaths.Count+"개 · 재생 파트 "+$playParts+"개 · 제외 브리핑 "+$excludedPaths.Count+"개")
         $info.Dock=[System.Windows.Forms.DockStyle]::Fill;$info.TextAlign=[System.Drawing.ContentAlignment]::MiddleLeft
         $root.Controls.Add($info,0,0)
 
         $grid=New-Object System.Windows.Forms.DataGridView
         $grid.Dock=[System.Windows.Forms.DockStyle]::Fill;$grid.AllowUserToAddRows=$false;$grid.AllowUserToDeleteRows=$false;$grid.RowHeadersVisible=$false
         $grid.SelectionMode=[System.Windows.Forms.DataGridViewSelectionMode]::FullRowSelect;$grid.MultiSelect=$false;$grid.AutoSizeColumnsMode=[System.Windows.Forms.DataGridViewAutoSizeColumnsMode]::Fill
-        $check=New-Object System.Windows.Forms.DataGridViewCheckBoxColumn;$check.Name='enabled';$check.HeaderText='재생';$check.FillWeight=12;[void]$grid.Columns.Add($check)
+        $check=New-Object System.Windows.Forms.DataGridViewCheckBoxColumn;$check.Name='enabled';$check.HeaderText='재생';$check.FillWeight=11;[void]$grid.Columns.Add($check)
+        [void]$grid.Columns.Add('rank','순번');$grid.Columns['rank'].FillWeight=14
         [void]$grid.Columns.Add('time','시간');$grid.Columns['time'].FillWeight=22
         [void]$grid.Columns.Add('part','파트');$grid.Columns['part'].FillWeight=12
         [void]$grid.Columns.Add('text','내용');$grid.Columns['text'].FillWeight=120
         foreach($r in $rows){
-            $n=$grid.Rows.Add([bool]$r.Enabled,([datetime]$r.CapturedAt).ToString('MM-dd HH:mm'),('P'+[int]$r.PartIndex),[string]$r.Text)
+            $n=$grid.Rows.Add([bool]$r.Enabled,[string]$r.WindowRank,([datetime]$r.CapturedAt).ToString('MM-dd HH:mm'),('P'+[int]$r.PartIndex),[string]$r.Text)
             $grid.Rows[$n].Tag=$r
+            if([bool]$r.WholeExcluded){$grid.Rows[$n].DefaultCellStyle.ForeColor=[System.Drawing.Color]::DimGray}
         }
         $root.Controls.Add($grid,0,1)
 
@@ -5517,7 +5550,11 @@ function Show-TickerPoolPreview {
         $briefToggle.Add_Click({
             if($grid.SelectedRows.Count -eq 0){return}
             $sel=$grid.SelectedRows[0].Tag
-            foreach($row in $grid.Rows){if([string]$row.Tag.Path -eq [string]$sel.Path){$row.Cells['enabled'].Value=(-not [bool]$row.Cells['enabled'].Value)}}
+            foreach($row in $grid.Rows){
+                if([string]$row.Tag.Path -eq [string]$sel.Path){
+                    $row.Cells['enabled'].Value=(-not [bool]$row.Cells['enabled'].Value)
+                }
+            }
         })
         $cancel.Add_Click({$f.DialogResult=[System.Windows.Forms.DialogResult]::Cancel;$f.Close()})
         $apply.Add_Click({
@@ -5548,6 +5585,7 @@ function Show-TickerPoolPreview {
         [void]$f.ShowDialog($Form)
     }catch{Log ('ticker preview failed: '+$_.Exception.ToString())}
 }
+
 
 function Show-NonoDiagnostics {
     try{

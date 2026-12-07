@@ -67,7 +67,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.27 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.28 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -104,7 +104,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.27'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.28'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -116,10 +116,15 @@ if($sourceText -match 'function measuredItemWidth\(node\)'){throw 'Legacy dual-i
 if($sourceText -match 'function alignFollower\(\)'){throw 'Legacy follower positioning still present'}
 if($sourceText -match 'translate3d'){throw 'Legacy per-item 3D transform still present'}
 if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ticker-candidate manager missing'}
+if($sourceText -notmatch 'function Get-TickerBriefingRecords'){throw 'Shared ticker briefing-record selector missing'}
+if($sourceText -notmatch 'function Select-TickerBriefingWindow'){throw 'Shared ticker recent-window selector missing'}
+if($sourceText -notmatch "\$grid\.Columns\.Add\('rank','순번'\)"){throw 'Ticker candidate recent-rank column missing'}
+if($sourceText -notmatch '실제 브리핑 ' -or $sourceText -notmatch '재생 파트 ' -or $sourceText -notmatch '제외 브리핑 '){throw 'Ticker candidate summary line missing'}
+if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch 'history preference ticker pool refreshed'){throw 'Immediate ticker preference refresh contract missing'}
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.27'''){throw 'v1.4.27 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.28'''){throw 'v1.4.28 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -247,6 +252,36 @@ try{
   if(@($items | Where-Object {[string]$_.Text -match '\[정기브리핑\]'}).Count -gt 0){throw 'Briefing marker leaked into ticker copy'}
   Write-Host 'PASS: recent-N rolling pool shifts immediately and marker-hidden presentation'
 } finally {Remove-Item $rollTemp -Recurse -Force -ErrorAction SilentlyContinue}
+
+# Candidate/runtime parity regression: whole-excluded briefings do not consume
+# recent-N slots, while candidate management still shows them as "제외".
+$poolTemp=Join-Path ([IO.Path]::GetTempPath()) ('NonoPoolParity_'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $poolTemp | Out-Null
+try{
+  $script:HistoryDir=$poolTemp
+  $script:S=[pscustomobject]@{TickerSourceMode='Recent';TickerBriefingCount=6;TickerOrderMode='Random'}
+  1..7 | ForEach-Object {
+    $i=$_;$raw="🎮 P$i-1`n🛒 P$i-2`n🔥 P$i-3`n▶ P$i-4`n📈 P$i-5"
+    $rec=[ordered]@{capturedAt=(Get-Date).AddMinutes($i).ToString('o');kind='regular-briefing';hash=('P'+$i);summary=@($raw -split "`n");raw=$raw}
+    if($i -eq 7){$rec.tickerExcluded=$true}
+    $rec | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $poolTemp ("P{0}.json" -f $i)) -Encoding UTF8
+  }
+
+  $items=@(Get-BriefingTickerItems)
+  if($items.Count -ne 30){throw "Excluded newest briefing should backfill six active briefings, got $($items.Count) parts"}
+  if(@($items | Where-Object {$_.Text -like '*P7-*'}).Count -ne 0){throw 'Whole-excluded P7 leaked into runtime pool'}
+  if(@($items | Where-Object {$_.Text -like '*P1-*'}).Count -ne 5){throw 'Oldest active P1 was not backfilled into recent-6 runtime pool'}
+
+  $rows=@(Get-TickerPoolManageRows)
+  $p7=@($rows | Where-Object {$_.Text -like '*P7-*'})
+  if($p7.Count -ne 5 -or @($p7 | Where-Object {$_.WindowRank -ne '제외'}).Count -ne 0){throw 'Excluded P7 was not shown as excluded candidate context'}
+  $p6=@($rows | Where-Object {$_.Text -like '*P6-*'})
+  $p1=@($rows | Where-Object {$_.Text -like '*P1-*'})
+  if($p6.Count -ne 5 -or @($p6 | Where-Object {$_.WindowRank -ne '#1'}).Count -ne 0){throw 'Newest active briefing rank is not #1'}
+  if($p1.Count -ne 5 -or @($p1 | Where-Object {$_.WindowRank -ne '#6'}).Count -ne 0){throw 'Backfilled oldest active briefing rank is not #6'}
+  if(@($rows | Where-Object {$_.Enabled}).Count -ne 30){throw 'Candidate enabled-part count does not match runtime pool'}
+  Write-Host 'PASS: candidate/runtime recent-N parity, excluded context, rank display, active backfill'
+} finally {Remove-Item $poolTemp -Recurse -Force -ErrorAction SilentlyContinue}
 
 # Notification identity regression: different message IDs survive identical
 # text, while the same ID is deduplicated.

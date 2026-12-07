@@ -401,7 +401,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.27'", SOURCE)
+        self.assertIn("Trace 'START 1.4.28'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -454,12 +454,39 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("상태판", SOURCE)
 
     def test_v12_candidate_preview_is_interactive(self):
+        self.assertIn("function Get-TickerBriefingRecords", SOURCE)
+        self.assertIn("function Select-TickerBriefingWindow", SOURCE)
         self.assertIn("function Get-TickerPoolManageRows", SOURCE)
+        self.assertIn("$activeRecords=@(Get-TickerBriefingRecords $false)", SOURCE)
+        self.assertIn("$selected=@(Select-TickerBriefingWindow $activeRecords)", SOURCE)
+        self.assertIn("WindowRank=$rankText", SOURCE)
+        self.assertIn("elseif([bool]$rec.WholeExcluded){'제외'}", SOURCE)
+        self.assertIn("$grid.Columns.Add('rank','순번')", SOURCE)
+        self.assertIn("실제 브리핑 ", SOURCE)
+        self.assertIn("재생 파트 ", SOURCE)
+        self.assertIn("제외 브리핑 ", SOURCE)
         self.assertIn("DataGridViewCheckBoxColumn", SOURCE)
-        self.assertIn("체크된 파트만 재생", SOURCE)
         self.assertIn("Set-HistoryTickerExcludedParts", SOURCE)
         self.assertIn("Set-HistoryTickerWholeExcluded", SOURCE)
         self.assertIn("$grid.EndEdit()", SOURCE)
+
+    def test_candidate_and_runtime_share_recent_window_selector(self):
+        runtime = re.search(r"function Get-BriefingTickerItems.*?function Set-CurrentTickerIndex", SOURCE, re.S)
+        manager = re.search(r"function Get-TickerPoolManageRows.*?function Show-TickerPoolPreview", SOURCE, re.S)
+        self.assertIsNotNone(runtime)
+        self.assertIsNotNone(manager)
+        self.assertIn("Get-TickerBriefingRecords $false", runtime.group(0))
+        self.assertIn("Select-TickerBriefingWindow $entries", runtime.group(0))
+        self.assertIn("Get-TickerBriefingRecords $false", manager.group(0))
+        self.assertIn("Select-TickerBriefingWindow $activeRecords", manager.group(0))
+
+    def test_history_preference_refresh_invalidates_continuous_track_state(self):
+        refresh = re.search(r"function Refresh-TickersAfterHistoryPreference.*?function Refresh-TickersAfterLiveBriefing", SOURCE, re.S)
+        self.assertIsNotNone(refresh)
+        self.assertIn("Clear-TickerPlaybackState", refresh.group(0))
+        self.assertIn("Refresh-BriefingTickerData $true", refresh.group(0))
+        self.assertIn("Start-MiniTickerAnimation", refresh.group(0))
+        self.assertIn("history preference ticker pool refreshed", refresh.group(0))
 
     def test_settings_footer_is_hard_docked_and_screen_safe(self):
         self.assertIn("$settingsFooter=New-Object System.Windows.Forms.Panel", SOURCE)
@@ -629,7 +656,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.27'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.28'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
