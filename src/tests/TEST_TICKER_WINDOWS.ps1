@@ -384,10 +384,6 @@ if($null -eq $latest -or [string]$latest.Path -eq [string]$partPath){throw 'Main
   $grid.Dispose()
   Write-Host 'PASS: message identity/notification sequence and WinForms history grid 17/13 regression'
 } finally {Remove-Item $uiTemp -Recurse -Force -ErrorAction SilentlyContinue}
-}).Count -ne 0){throw 'Markdown-only junk leaked into ticker summary'}
-if(@($noiseLines | Where-Object {$_ -eq '🔥 N3'}).Count -ne 1){throw 'Valid ticker row disappeared while filtering markdown noise'}
-Write-Host 'PASS: markdown-only ticker noise filtered from stored and raw fallback'
-
 $script:S=[pscustomobject]@{TickerSpeed='Slow'}
 $sv=Get-TickerSpeedValues
 if([double]$sv.PxPerSec -ne 12.0){throw "Slow speed expected 12 px/s, got $($sv.PxPerSec)"}
