@@ -3322,7 +3322,121 @@ function Convert-NonoHistoryDate([object]$Value,[datetime]$Fallback=[datetime]::
         }
 
         $s=([string]$Value).Trim()
-        if($s -match '(Z|[+-]\d{2}:\d{2})
+        if($s -match '(Z|[+-]\d{2}:\d{2})$'){
+            $dto=[datetimeoffset]::Parse($s,[System.Globalization.CultureInfo]::InvariantCulture,[System.Globalization.DateTimeStyles]::AllowWhiteSpaces)
+            return $dto.LocalDateTime
+        }
+
+        $dt=[datetime]::Parse($s)
+        if($dt.Kind -eq [System.DateTimeKind]::Utc){return $dt.ToLocalTime()}
+        if($dt.Kind -eq [System.DateTimeKind]::Local){return $dt}
+        return [datetime]::SpecifyKind($dt,[System.DateTimeKind]::Local)
+    }catch{}
+    return $Fallback
+}
+
+function Get-HistoryRecordCapturedAt($Record,[datetime]$Fallback=[datetime]::MinValue) {
+    try{
+        if($null -ne $Record){
+            $messageTs='';try{$messageTs=[string]$Record.messageTimestamp}catch{}
+            if(-not [string]::IsNullOrWhiteSpace($messageTs)){
+                $m=Convert-NonoHistoryDate $messageTs $Fallback
+                if($m -gt [datetime]'2000-01-01'){return $m}
+            }
+            $captured='';try{$captured=[string]$Record.capturedAt}catch{}
+            if(-not [string]::IsNullOrWhiteSpace($captured)){
+                $c=Convert-NonoHistoryDate $captured $Fallback
+                if($c -gt [datetime]'2000-01-01'){return $c}
+            }
+        }
+    }catch{}
+    return $Fallback
+}
+
+function Test-HistoryPinnedRecord($Record) {
+    try{return [bool]$Record.historyPinned}catch{return $false}
+}
+
+function Set-HistoryPinned([string]$Path,[bool]$Pinned) {
+    if([string]::IsNullOrWhiteSpace($Path) -or -not(Test-Path -LiteralPath $Path)){return}
+    try{
+        $o=Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+        if($o.PSObject.Properties.Name -contains 'historyPinned'){$o.historyPinned=[bool]$Pinned}
+        else{$o | Add-Member -NotePropertyName historyPinned -NotePropertyValue ([bool]$Pinned)}
+        $o | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $Path -Encoding UTF8
+    }catch{Log ('history pin save failed: '+$_.Exception.Message)}
+}
+
+function Repair-HistoryTimestamps {
+    $fixed=0
+    try{
+        if(-not(Test-Path $HistoryDir)){return 0}
+        foreach($f in @(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue)){
+            try{
+                $o=Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+                $source='';try{$source=[string]$o.source}catch{}
+                $messageTs='';try{$messageTs=[string]$o.messageTimestamp}catch{}
+                if($source -ne 'HistoryBoard-Current' -or [string]::IsNullOrWhiteSpace($messageTs)){continue}
+
+                $correct=Convert-NonoHistoryDate $messageTs [datetime]::MinValue
+                if($correct -le [datetime]'2000-01-01'){continue}
+                $stored=Convert-NonoHistoryDate ([string]$o.capturedAt) $f.LastWriteTime
+                if([Math]::Abs(($stored-$correct).TotalMinutes) -lt 2){continue}
+
+                $o.capturedAt=$correct.ToString('o')
+                $o | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $f.FullName -Encoding UTF8
+                $fixed++
+                Log ('history timestamp repaired file='+$f.Name+' -> '+$correct.ToString('yyyy-MM-dd HH:mm:ss'))
+            }catch{Log ('history timestamp repair skipped '+$f.Name+': '+$_.Exception.Message)}
+        }
+    }catch{Log ('history timestamp repair failed: '+$_.Exception.Message)}
+    return $fixed
+}
+
+function Invoke-HistoryRetentionCleanup([bool]$Force=$false) {
+    try{
+        if(-not [bool]$script:S.HistoryAutoDeleteEnabled){return 0}
+        $now=Get-Date
+        if(-not $Force -and $script:LastHistoryCleanupAt -ne [datetime]::MinValue){
+            if(($now-$script:LastHistoryCleanupAt).TotalMinutes -lt 15){return 0}
+        }
+        $script:LastHistoryCleanupAt=$now
+
+        $value=[Math]::Max(1,[Math]::Min(9999,[int]$script:S.HistoryAutoDeleteValue))
+        $unit=[string]$script:S.HistoryAutoDeleteUnit
+        $cutoff=if($unit -eq 'Days'){$now.AddDays(-$value)}else{$now.AddHours(-$value)}
+        $deleted=0
+
+        foreach($f in @(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue)){
+            try{
+                $o=Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+                if(Test-HistoryPinnedRecord $o){continue}
+                $dt=Get-HistoryRecordCapturedAt $o $f.LastWriteTime
+                if($dt -lt $cutoff){
+                    Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
+                    $deleted++
+                }
+            }catch{Log ('history retention item skipped '+$f.Name+': '+$_.Exception.Message)}
+        }
+
+        if($deleted -gt 0){
+            $script:TickerDirty=$true
+            try{Clear-TickerPlaybackState}catch{}
+            try{
+                if(Get-Command Refresh-TickersAfterHistoryPreference -ErrorAction SilentlyContinue){
+                    Refresh-TickersAfterHistoryPreference
+                }
+            }catch{}
+            Log ('history retention deleted='+$deleted+' cutoff='+$cutoff.ToString('yyyy-MM-dd HH:mm:ss'))
+        }
+        return $deleted
+    }catch{
+        Log ('history retention cleanup failed: '+$_.Exception.Message)
+        return 0
+    }
+}
+
+function Set-HistoryTickerWholeExcluded([string]$Path,[bool]$Excluded) {
     if([string]::IsNullOrWhiteSpace($Path) -or -not(Test-Path -LiteralPath $Path)){return}
     $o=Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
     if($o.PSObject.Properties.Name -contains 'tickerExcluded'){$o.tickerExcluded=[bool]$Excluded}
