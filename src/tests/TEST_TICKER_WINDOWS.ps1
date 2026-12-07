@@ -138,8 +138,8 @@ if($sourceText -notmatch '\$context=@\(\$activeContext \+ \$excludedContext\)'){
 if(-not $sourceText.Contains("$" + "poolPreview.Text='후보 미리보기'")){throw 'History-board candidate preview button missing'}
 if($sourceText -notmatch 'Show-TickerPoolPreview \$dlg'){throw 'History-board candidate preview button is not wired'}
 if($sourceText -notmatch 'HistoryAutoDeleteEnabled = \$false'){throw 'History auto-delete must default OFF'}
-if($sourceText -notmatch "\$RetentionCheck\.Text='기록 자동삭제'"){throw 'History retention settings UI missing'}
-if($sourceText -notmatch "\$pin\.Text='기록 보존'"){throw 'History preserve button missing'}
+if(-not $sourceText.Contains("$" + "RetentionCheck.Text='기록 자동삭제'")){throw 'History retention settings UI missing'}
+if(-not $sourceText.Contains("$" + "pin.Text='기록 보존'")){throw 'History preserve button missing'}
 if($sourceText -notmatch 'function Repair-HistoryTimestamps'){throw 'History timestamp repair function missing'}
 if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch 'history preference ticker pool refreshed'){throw 'Immediate ticker preference refresh contract missing'}
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
