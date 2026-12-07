@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.24'
-$script:AppVersion='1.4.24'
+Trace 'START 1.4.25'
+$script:AppVersion='1.4.25'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -449,7 +449,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.24: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.25: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -547,6 +547,10 @@ $script:HistoryRecoveryLastScrollChanged = 1
 $script:HistoryRecoveryLastScrollClicked = ''
 $script:HistoryRecoveryTarget = 1
 $script:HistoryRecoveryCompletionCallback = $null
+$script:HistoryRecoveryProgressCallback = $null
+$script:HistoryRecoveryConnectionMisses = 0
+$script:HistoryRecoveryBatchMisses = 0
+$script:HistoryRecoveryStartedAt = [datetime]::MinValue
 $script:TickerMiniForm = $null
 $script:TickerMiniBrowser = $null
 $script:TickerMiniDrag = $null
@@ -1143,6 +1147,7 @@ function Stop-HistoryRecovery([string]$Reason='done') {
             $script:HistoryRecoveryCompletionCallback=$null
             if($null -ne $cb){& $cb $Reason $script:HistoryRecoverySeen.Count $runTarget}
         }catch{Log ('history recovery completion callback failed: '+$_.Exception.Message)}
+        $script:HistoryRecoveryProgressCallback=$null
     }
 }
 
@@ -1160,6 +1165,9 @@ function Start-HistoryRecovery {
     $script:HistoryRecoveryNoMoveRounds=0
     $script:HistoryRecoveryLastScrollChanged=1
     $script:HistoryRecoveryLastScrollClicked=''
+    $script:HistoryRecoveryConnectionMisses=0
+    $script:HistoryRecoveryBatchMisses=0
+    $script:HistoryRecoveryStartedAt=Get-Date
     Set-HistoryRecoveryStatus ("복구 준비 0/" + $script:HistoryRecoveryTarget)
 
     try{
@@ -1175,10 +1183,30 @@ function Start-HistoryRecovery {
 
     $timer.Add_Tick({
         try {
-            if(-not $script:WebView2Connected){ return }
+            $elapsed=0.0
+            try{if($script:HistoryRecoveryStartedAt -ne [datetime]::MinValue){$elapsed=((Get-Date)-$script:HistoryRecoveryStartedAt).TotalSeconds}}catch{}
+            $maxSeconds=[Math]::Max(45,[Math]::Min(180,(30+([int]$script:HistoryRecoveryTarget*3))))
+            if($elapsed -ge $maxSeconds){
+                Stop-HistoryRecovery 'time-limit'
+                return
+            }
+
+            if(-not $script:WebView2Connected){
+                $script:HistoryRecoveryConnectionMisses++
+                Set-HistoryRecoveryStatus ("연결 재확인 " + $script:HistoryRecoveryConnectionMisses + "/3")
+                if($script:HistoryRecoveryConnectionMisses -ge 3){Stop-HistoryRecovery 'connection-lost'}
+                return
+            }
+            $script:HistoryRecoveryConnectionMisses=0
 
             $batch=Get-HistoryRecoveryBatch $script:HistoryRecoveryTarget
-            if($null -eq $batch){ return }
+            if($null -eq $batch){
+                $script:HistoryRecoveryBatchMisses++
+                Set-HistoryRecoveryStatus ("복구 응답 대기 " + $script:HistoryRecoveryBatchMisses + "/3")
+                if($script:HistoryRecoveryBatchMisses -ge 3){Stop-HistoryRecovery 'batch-unavailable'}
+                return
+            }
+            $script:HistoryRecoveryBatchMisses=0
 
             $items=@($batch.items)
             foreach($item in $items){
@@ -1225,6 +1253,10 @@ function Start-HistoryRecovery {
 
             Set-HistoryRecoveryStatus ("복구 " + $seen + "/" + $script:HistoryRecoveryTarget + " · 메시지 " + $assistantCount + "개 · 탐색 " + $script:HistoryRecoveryScrolls + "회")
             Log ("history recovery progress seen=" + $seen + "/" + $script:HistoryRecoveryTarget + " assistants=" + $assistantCount + " stable=" + $script:HistoryRecoveryStableRounds + " scrolls=" + $script:HistoryRecoveryScrolls)
+            try{
+                $pcb=$script:HistoryRecoveryProgressCallback
+                if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls}
+            }catch{Log ('history recovery progress callback failed: '+$_.Exception.Message)}
 
             if($seen -ge $script:HistoryRecoveryTarget){
                 Stop-HistoryRecovery 'target-reached'
@@ -1235,11 +1267,11 @@ function Start-HistoryRecovery {
             # actual scroll result have remained unchanged.  A separate long
             # safety timeout prevents an endless spinner without mislabelling
             # a simple scroll-count limit as the end of history.
-            if($script:HistoryRecoveryStableRounds -ge 30 -and $script:HistoryRecoveryNoMoveRounds -ge 12){
+            if($script:HistoryRecoveryStableRounds -ge 12 -and $script:HistoryRecoveryNoMoveRounds -ge 6){
                 Stop-HistoryRecovery 'confirmed-history-end'
                 return
             }
-            if($script:HistoryRecoveryScrolls -ge 240){
+            if($script:HistoryRecoveryScrolls -ge 80){
                 Stop-HistoryRecovery 'recovery-timeout'
                 return
             }
@@ -4674,9 +4706,17 @@ function Show-HistoryBoard([string]$SelectPath='') {
             }
 
             $recover.Enabled=$false
-            $recover.Text='복구 중...'
+            $recover.Text='복구 0/'+[int]$script:S.HistoryRecoveryCount
             $script:HistoryRecoveryCompletionCallback=$null
+            $script:HistoryRecoveryProgressCallback=$null
             Stop-HistoryRecovery 'manual-restart'
+
+            $script:HistoryRecoveryProgressCallback={
+                param($seen,$target,$assistantCount,$scrolls)
+                try{
+                    if(-not $dlg.IsDisposed){$recover.Text=('복구 '+$seen+'/'+$target)}
+                }catch{}
+            }.GetNewClosure()
 
             $script:HistoryRecoveryCompletionCallback={
                 param($reason,$seen,$target)
@@ -4850,6 +4890,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
             try{$previewBindTimer.Stop();$previewBindTimer.Dispose()}catch{}
             try{$historyLayoutSaveTimer.Stop();$historyLayoutSaveTimer.Dispose()}catch{}
             $script:HistoryRecoveryCompletionCallback=$null
+            $script:HistoryRecoveryProgressCallback=$null
             Save-HistoryBoardLayout $dlg $split $grid
             Save-Settings
         }catch{}

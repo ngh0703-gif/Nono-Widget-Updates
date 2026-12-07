@@ -230,6 +230,25 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("$pieces.Count -ge 4 -and $marked -ge 4", SOURCE)
         self.assertNotIn("$pieces.Count -ge 3 -and $marked -ge 3", SOURCE)
 
+    def test_recovery_watchdog_prevents_infinite_busy_state(self):
+        recovery = re.search(r"function Start-HistoryRecovery.*?function Get-WebViewExtractScript", SOURCE, re.S)
+        self.assertIsNotNone(recovery)
+        body = recovery.group(0)
+        self.assertIn("HistoryRecoveryConnectionMisses", body)
+        self.assertIn("HistoryRecoveryBatchMisses", body)
+        self.assertIn("Stop-HistoryRecovery 'connection-lost'", body)
+        self.assertIn("Stop-HistoryRecovery 'batch-unavailable'", body)
+        self.assertIn("Stop-HistoryRecovery 'time-limit'", body)
+        self.assertIn("HistoryRecoveryProgressCallback", body)
+        self.assertIn("StableRounds -ge 12", body)
+        self.assertIn("NoMoveRounds -ge 6", body)
+        self.assertIn("HistoryRecoveryScrolls -ge 80", body)
+        self.assertNotIn("if(-not $script:WebView2Connected){ return }", body)
+
+    def test_recovery_history_button_shows_progress(self):
+        self.assertIn("$recover.Text='복구 0/'+[int]$script:S.HistoryRecoveryCount", SOURCE)
+        self.assertIn("$recover.Text=('복구 '+$seen+'/'+$target)", SOURCE)
+
     def test_recovery_no_longer_discards_markerless_briefings_in_javascript(self):
         recovery = re.search(r"function Get-HistoryRecoveryExtractScript.*?function Get-HistoryRecoveryBatch", SOURCE, re.S)
         self.assertIsNotNone(recovery)
@@ -382,7 +401,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.24'", SOURCE)
+        self.assertIn("Trace 'START 1.4.25'", SOURCE)
         self.assertIn("var gap=18", SOURCE)
         self.assertIn("function measuredItemWidth(node)", SOURCE)
         self.assertIn("function alignFollower()", SOURCE)
@@ -605,7 +624,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.24'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.25'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
