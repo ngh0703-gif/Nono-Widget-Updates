@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.28'
-$script:AppVersion='1.4.28'
+Trace 'START 1.4.29'
+$script:AppVersion='1.4.29'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -449,7 +449,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.28: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.29: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -3507,20 +3507,30 @@ function Show-HistoryTickerPartSelector([string]$Path,[System.Windows.Forms.IWin
 }
 
 
+
 function Get-HistoryTickerSummaryLines($Record) {
     $out=New-Object System.Collections.Generic.List[string]
+
+    function Clean-TickerSummaryPiece([string]$Text) {
+        if([string]::IsNullOrWhiteSpace($Text)){ return '' }
+        $s=Remove-NonoBriefingMarker (([string]$Text).Trim())
+        if([string]::IsNullOrWhiteSpace($s)){ return '' }
+        $s=[regex]::Replace($s,'\s{2,}',' ').Trim()
+
+        # Markdown-only separators / dangling formatting markers are not news.
+        # Examples: **, ***, ---, ###, >, •*
+        if([regex]::IsMatch($s,'^[\s\*\-_#>~·•]+$')){ return '' }
+
+        if($s.Length -gt 220){ $s=$s.Substring(0,217)+'…' }
+        return $s
+    }
 
     function Add-TickerSummaryPiece([string]$Text) {
         if([string]::IsNullOrWhiteSpace($Text)){ return }
         foreach($piece in @(Split-NonoSummaryParts $Text)){
-            $s=Remove-NonoBriefingMarker (([string]$piece).Trim())
+            $s=Clean-TickerSummaryPiece ([string]$piece)
             if([string]::IsNullOrWhiteSpace($s)){ continue }
-            if($s -eq '*' -or $s -eq '•*'){ continue }
 
-            $s=[regex]::Replace($s,'\s{2,}',' ').Trim()
-            if($s.Length -gt 220){ $s=$s.Substring(0,217)+'…' }
-
-            # Deduplicate identical rows.
             $exists=$false
             foreach($x in $out){
                 if([string]::Equals([string]$x,$s,[System.StringComparison]::Ordinal)){
@@ -3555,7 +3565,8 @@ function Get-HistoryTickerSummaryLines($Record) {
                 if($p -gt 0){ $head=$head.Substring(0,$p) }
                 $rawParts=New-Object System.Collections.Generic.List[string]
                 foreach($line in @(Split-NonoSummaryParts $head)){
-                    $s=([string]$line).Trim()
+                    $s=Clean-TickerSummaryPiece ([string]$line)
+                    if([string]::IsNullOrWhiteSpace($s)){ continue }
                     if($s -match '^(오전|오후)\s*\d{1,2}:\d{2}$'){ continue }
                     if(-not $rawParts.Contains($s)){ $rawParts.Add($s) }
                     if($rawParts.Count -ge 7){ break }
@@ -3571,7 +3582,7 @@ function Get-HistoryTickerSummaryLines($Record) {
     # 3) Last-resort title.
     if($out.Count -eq 0){
         try{
-            $s=([string]$Record.title).Trim()
+            $s=Clean-TickerSummaryPiece ([string]$Record.title)
             if(-not [string]::IsNullOrWhiteSpace($s)){ $out.Add($s) }
         }catch{}
     }
@@ -4492,7 +4503,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
     # 검색/버튼
     $top=New-Object System.Windows.Forms.TableLayoutPanel
     $top.Dock=[System.Windows.Forms.DockStyle]::Fill
-    $top.ColumnCount=9
+    $top.ColumnCount=10
     $top.Margin=0
     $top.Padding=New-Object System.Windows.Forms.Padding(7,5,7,5)
     $top.BackColor=C $t.Foot
@@ -4500,6 +4511,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,84)))
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,92)))
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,84)))
+    [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,110)))
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,96)))
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,120)))
     [void]$top.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,84)))
@@ -4527,10 +4539,11 @@ function Show-HistoryBoard([string]$SelectPath='') {
     $refresh=New-Object System.Windows.Forms.Button;$refresh.Text='새로고침';Style-HistoryButton $refresh;$top.Controls.Add($refresh,1,0)
     $recover=New-Object System.Windows.Forms.Button;$recover.Text='누락 복구';Style-HistoryButton $recover;$top.Controls.Add($recover,2,0)
     $folder=New-Object System.Windows.Forms.Button;$folder.Text='저장 폴더';Style-HistoryButton $folder;$top.Controls.Add($folder,3,0)
-    $tickerWhole=New-Object System.Windows.Forms.Button;$tickerWhole.Text='브리핑 제외';Style-HistoryButton $tickerWhole;$top.Controls.Add($tickerWhole,4,0)
-    $mainWhole=New-Object System.Windows.Forms.Button;$mainWhole.Text='상태판 숨김';Style-HistoryButton $mainWhole;$top.Controls.Add($mainWhole,5,0)
-    $tickerParts=New-Object System.Windows.Forms.Button;$tickerParts.Text='파트 선택';Style-HistoryButton $tickerParts;$top.Controls.Add($tickerParts,6,0)
-    $del=New-Object System.Windows.Forms.Button;$del.Text='선택 삭제';Style-HistoryButton $del;$top.Controls.Add($del,7,0)
+    $poolPreview=New-Object System.Windows.Forms.Button;$poolPreview.Text='후보 미리보기';Style-HistoryButton $poolPreview;$top.Controls.Add($poolPreview,4,0)
+    $tickerWhole=New-Object System.Windows.Forms.Button;$tickerWhole.Text='브리핑 제외';Style-HistoryButton $tickerWhole;$top.Controls.Add($tickerWhole,5,0)
+    $mainWhole=New-Object System.Windows.Forms.Button;$mainWhole.Text='상태판 숨김';Style-HistoryButton $mainWhole;$top.Controls.Add($mainWhole,6,0)
+    $tickerParts=New-Object System.Windows.Forms.Button;$tickerParts.Text='파트 선택';Style-HistoryButton $tickerParts;$top.Controls.Add($tickerParts,7,0)
+    $del=New-Object System.Windows.Forms.Button;$del.Text='선택 삭제';Style-HistoryButton $del;$top.Controls.Add($del,8,0)
 
     $split=New-Object System.Windows.Forms.SplitContainer
     $split.Dock=[System.Windows.Forms.DockStyle]::Fill
@@ -4742,6 +4755,13 @@ function Show-HistoryBoard([string]$SelectPath='') {
 
     $grid.Add_SelectionChanged($showSelected)
     $refresh.Add_Click($loadRows)
+    $poolPreview.Add_Click({
+        try{
+            Show-TickerPoolPreview $dlg
+            & $loadRows
+            & $updateTickerControls
+        }catch{Log ('history candidate preview failed: '+$_.Exception.Message)}
+    })
     $recover.Add_Click({
         try{
             if(-not $script:WebView2Connected){
@@ -5471,6 +5491,12 @@ function Get-TickerPoolManageRows {
             }
         }
 
+        # Active recent-N briefings stay on top; whole-excluded briefings are
+        # kept for easy re-inclusion but grouped at the bottom.
+        $activeContext=@($context | Where-Object {-not [bool]$_.WholeExcluded} | Sort-Object @{Expression={if($rankByPath.ContainsKey([string]$_.Path)){[int]$rankByPath[[string]$_.Path]}else{9999}};Ascending=$true}, @{Expression={[datetime]$_.CapturedAt};Descending=$true})
+        $excludedContext=@($context | Where-Object {[bool]$_.WholeExcluded} | Sort-Object CapturedAt -Descending)
+        $context=@($activeContext + $excludedContext)
+
         foreach($rec in $context){
             $path=[string]$rec.Path
             $inPool=$rankByPath.ContainsKey($path)
@@ -5495,7 +5521,7 @@ function Get-TickerPoolManageRows {
 }
 
 
-function Show-TickerPoolPreview {
+function Show-TickerPoolPreview($Owner=$null) {
     try{
         $rows=@(Get-TickerPoolManageRows)
         $f=New-Object System.Windows.Forms.Form
@@ -5582,7 +5608,8 @@ function Show-TickerPoolPreview {
                 $f.DialogResult=[System.Windows.Forms.DialogResult]::OK;$f.Close()
             }catch{[System.Windows.Forms.MessageBox]::Show('후보 적용 실패: '+$_.Exception.Message,'노노 전광판')|Out-Null}
         })
-        [void]$f.ShowDialog($Form)
+        if($null -ne $Owner -and -not $Owner.IsDisposed){[void]$f.ShowDialog($Owner)}
+        else{[void]$f.ShowDialog($Form)}
     }catch{Log ('ticker preview failed: '+$_.Exception.ToString())}
 }
 

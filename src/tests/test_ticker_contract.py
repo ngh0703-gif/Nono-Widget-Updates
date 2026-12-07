@@ -249,6 +249,28 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$recover.Text='복구 0/'+[int]$script:S.HistoryRecoveryCount", SOURCE)
         self.assertIn("$recover.Text=('복구 '+$seen+'/'+$target)", SOURCE)
 
+    def test_recovery_is_bounded_by_configured_recent_count(self):
+        recovery = re.search(r"function Start-HistoryRecovery.*?function Get-WebViewExtractScript", SOURCE, re.S)
+        self.assertIsNotNone(recovery)
+        body = recovery.group(0)
+        self.assertIn("$script:HistoryRecoveryTarget=[Math]::Max(1,[Math]::Min(50,[int]$script:S.HistoryRecoveryCount))", body)
+        self.assertIn("if($seen -ge $script:HistoryRecoveryTarget)", body)
+
+    def test_ticker_summary_filters_markdown_only_noise(self):
+        summary = re.search(r"function Get-HistoryTickerSummaryLines.*?function Get-TickerBriefingRecords", SOURCE, re.S)
+        self.assertIsNotNone(summary)
+        body = summary.group(0)
+        self.assertIn("function Clean-TickerSummaryPiece", body)
+        self.assertIn("^[\\s\\*\\-_#>~·•]+$", body)
+        self.assertIn("$s=Clean-TickerSummaryPiece ([string]$line)", body)
+
+    def test_history_board_has_candidate_preview_button(self):
+        board = re.search(r"function Show-HistoryBoard.*?function Show-DetailPopup", SOURCE, re.S)
+        self.assertIsNotNone(board)
+        body = board.group(0)
+        self.assertIn("$poolPreview.Text='후보 미리보기'", body)
+        self.assertIn("Show-TickerPoolPreview $dlg", body)
+
     def test_recovery_no_longer_discards_markerless_briefings_in_javascript(self):
         recovery = re.search(r"function Get-HistoryRecoveryExtractScript.*?function Get-HistoryRecoveryBatch", SOURCE, re.S)
         self.assertIsNotNone(recovery)
@@ -406,7 +428,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.28'", SOURCE)
+        self.assertIn("Trace 'START 1.4.29'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -474,6 +496,9 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("Set-HistoryTickerExcludedParts", SOURCE)
         self.assertIn("Set-HistoryTickerWholeExcluded", SOURCE)
         self.assertIn("$grid.EndEdit()", SOURCE)
+        self.assertIn("$activeContext=@($context | Where-Object {-not [bool]$_.WholeExcluded}", SOURCE)
+        self.assertIn("$excludedContext=@($context | Where-Object {[bool]$_.WholeExcluded}", SOURCE)
+        self.assertIn("$context=@($activeContext + $excludedContext)", SOURCE)
 
     def test_candidate_and_runtime_share_recent_window_selector(self):
         runtime = re.search(r"function Get-BriefingTickerItems.*?function Set-CurrentTickerIndex", SOURCE, re.S)
@@ -661,7 +686,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.28'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.29'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
