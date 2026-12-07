@@ -155,7 +155,7 @@ if($sourceText -notmatch "Stop-HistoryRecovery 'connection-lost'"){throw 'Recove
 if($sourceText -notmatch "Stop-HistoryRecovery 'batch-unavailable'"){throw 'Recovery batch-unavailable exit missing'}
 if($sourceText -notmatch "Stop-HistoryRecovery 'time-limit'"){throw 'Recovery hard time limit missing'}
 if($sourceText -notmatch 'HistoryRecoveryProgressCallback'){throw 'Recovery progress callback missing'}
-if($sourceText -notmatch "\$recover\.Text=\('복구 '\+\$seen\+'/'\+\$target\)"){throw 'Recovery button progress text missing'}
+if(-not $sourceText.Contains("$" + "recover.Text=('복구 '+$" + "seen+'/'+$" + "target)")){throw 'Recovery button progress text missing'}
 if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History recovery completion refresh hook missing'}
 if($sourceText -match 'TaskbarOverflowOpen\s*=|ScheduleTaskbarReassert|OnTaskbarWinEvent|Xaml_WindowedPopupClass'){throw 'Obsolete overflow popup fight code remains'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
