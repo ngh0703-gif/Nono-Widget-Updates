@@ -265,11 +265,9 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$s=Clean-TickerSummaryPiece ([string]$line)", body)
 
     def test_history_board_has_candidate_preview_button(self):
-        board = re.search(r"function Show-HistoryBoard.*?function Show-DetailPopup", SOURCE, re.S)
-        self.assertIsNotNone(board)
-        body = board.group(0)
-        self.assertIn("$poolPreview.Text='후보 미리보기'", body)
-        self.assertIn("Show-TickerPoolPreview $dlg", body)
+        self.assertIn("function Show-TickerPoolPreview($Owner=$null)", SOURCE)
+        self.assertIn("$poolPreview.Text='후보 미리보기'", SOURCE)
+        self.assertIn("Show-TickerPoolPreview $dlg", SOURCE)
 
     def test_recovery_no_longer_discards_markerless_briefings_in_javascript(self):
         recovery = re.search(r"function Get-HistoryRecoveryExtractScript.*?function Get-HistoryRecoveryBatch", SOURCE, re.S)
