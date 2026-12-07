@@ -11,6 +11,7 @@ $needed=@(
   'Remove-NonoBriefingMarker','Split-CompactSummaryByUnicodeSymbol','Split-NonoSummaryParts','Normalize-SummaryLines',
   'Test-NonoLeadingPartMarker','Test-NonoBriefingContent','Test-HistoryRecordRegularBriefing','Get-HistoryTickerExcludedParts','Get-HistoryTickerSummaryLines',
   'Convert-NonoHistoryDate','Get-HistoryRecordCapturedAt','Test-HistoryPinnedRecord','Set-HistoryPinned','Repair-HistoryTimestamps','Invoke-HistoryRetentionCleanup',
+  'Get-HistoryRecoveryTargetCount',
   'Get-TickerBriefingRecords','Select-TickerBriefingWindow','Get-BriefingTickerItems','Get-TickerPoolManageRows',
   'Get-TickerSpeedValues','Get-NextTickerIndex','Set-CurrentTickerIndex','Fill-HistoryBoardGrid',
   'Get-NonoHash','Get-NonoEventKey','Test-AndRememberNonoEvent','Test-HistoryMatch','Save-HistoryEntry',
@@ -81,7 +82,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.31 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.32 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -118,7 +119,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.31'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.32'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -145,7 +146,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.31'''){throw 'v1.4.31 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.32'''){throw 'v1.4.32 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -186,8 +187,14 @@ if($sourceText -notmatch "Stop-HistoryRecovery 'connection-lost'"){throw 'Recove
 if($sourceText -notmatch "Stop-HistoryRecovery 'batch-unavailable'"){throw 'Recovery batch-unavailable exit missing'}
 if($sourceText -notmatch "Stop-HistoryRecovery 'time-limit'"){throw 'Recovery hard time limit missing'}
 if($sourceText -notmatch 'HistoryRecoveryProgressCallback'){throw 'Recovery progress callback missing'}
-if(-not $sourceText.Contains("$" + "recover.Text=('복구 '+$" + "seen+'/'+$" + "target)")){throw 'Recovery button progress text missing'}
+if(-not $sourceText.Contains("$" + "recover.Text='복구 취소'")){throw 'Recovery cancel-button state missing'}
+if(-not $sourceText.Contains("$" + "count.Text=('확인 '+$" + "seen+'/'+$" + "target+' · 신규 '+$" + "newCount)")){throw 'Recovery checked/new progress text missing'}
+if(-not $sourceText.Contains("$" + "recover.Text=('완료 · 추가 '+$" + "newCount+'개')")){throw 'Recovery completion result text missing'}
 if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History recovery completion refresh hook missing'}
+if($sourceText -notmatch 'HistoryRecoveryNewCount'){throw 'Recovery new-item counter missing'}
+if($sourceText -notmatch 'HistoryRecoverySyncTickerCount'){throw 'Recovery/ticker count sync setting missing'}
+if($sourceText -notmatch "Stop-HistoryRecovery 'user-cancel'"){throw 'Recovery user-cancel path missing'}
+if($sourceText -notmatch '\$elapsed -ge 6' -or $sourceText -notmatch 'StableRounds -ge 2' -or $sourceText -notmatch 'NoMoveRounds -ge 2'){throw 'Fast recovery completion contract missing'}
 if($sourceText -match 'TaskbarOverflowOpen\s*=|ScheduleTaskbarReassert|OnTaskbarWinEvent|Xaml_WindowedPopupClass'){throw 'Obsolete overflow popup fight code remains'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
 if($sourceText -notmatch 'Test-NonoTickerNearTaskbar \$task \$rr 28'){throw 'AutoDock must use geometry-only taskbar proximity'}
@@ -305,6 +312,14 @@ try{
   if([string]$rows[0].WindowRank -ne '#1'){throw 'Candidate rows do not start with the newest active briefing'}
   Write-Host 'PASS: candidate/runtime recent-N parity, excluded context bottom-sort, rank display, active backfill'
 } finally {Remove-Item $poolTemp -Recurse -Force -ErrorAction SilentlyContinue}
+
+# Recovery target follows the ticker recent-N value when sync is enabled,
+# and uses the manual recovery count when sync is disabled.
+$script:S=[pscustomobject]@{HistoryRecoverySyncTickerCount=$true;TickerBriefingCount=6;HistoryRecoveryCount=10}
+if((Get-HistoryRecoveryTargetCount) -ne 6){throw 'Recovery target did not follow ticker recent-N count'}
+$script:S.HistoryRecoverySyncTickerCount=$false
+if((Get-HistoryRecoveryTargetCount) -ne 10){throw 'Recovery target did not use manual count when sync was disabled'}
+Write-Host 'PASS: recovery target can follow ticker recent-N or manual count'
 
 # History timestamp regression: a local DateTime must not receive another
 # timezone conversion, and messageTimestamp is authoritative over bad capturedAt.
@@ -453,7 +468,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.31 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.32 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -490,7 +505,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.31'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.32'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -513,7 +528,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.31'''){throw 'v1.4.31 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.32'''){throw 'v1.4.32 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}

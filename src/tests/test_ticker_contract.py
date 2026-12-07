@@ -243,21 +243,34 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("Stop-HistoryRecovery 'batch-unavailable'", body)
         self.assertIn("Stop-HistoryRecovery 'time-limit'", body)
         self.assertIn("HistoryRecoveryProgressCallback", body)
-        self.assertIn("StableRounds -ge 12", body)
-        self.assertIn("NoMoveRounds -ge 6", body)
+        self.assertIn("$elapsed -ge 6", body)
+        self.assertIn("StableRounds -ge 2", body)
+        self.assertIn("NoMoveRounds -ge 2", body)
         self.assertIn("HistoryRecoveryScrolls -ge 80", body)
         self.assertNotIn("if(-not $script:WebView2Connected){ return }", body)
 
     def test_recovery_history_button_shows_progress(self):
-        self.assertIn("$recover.Text='복구 0/'+[int]$script:S.HistoryRecoveryCount", SOURCE)
-        self.assertIn("$recover.Text=('복구 '+$seen+'/'+$target)", SOURCE)
+        self.assertIn("$recover.Text='복구 취소'", SOURCE)
+        self.assertIn("$count.Text=('확인 '+$seen+'/'+$target+' · 신규 '+$newCount)", SOURCE)
+        self.assertIn("$recover.Text=('완료 · 추가 '+$newCount+'개')", SOURCE)
+        self.assertIn("$recover.Text=('취소 · 신규 '+$newCount+'개')", SOURCE)
+        self.assertIn("$historyRecoveryResultTimer.Interval=4500", SOURCE)
 
     def test_recovery_is_bounded_by_configured_recent_count(self):
         recovery = re.search(r"function Start-HistoryRecovery.*?function Get-WebViewExtractScript", SOURCE, re.S)
         self.assertIsNotNone(recovery)
         body = recovery.group(0)
-        self.assertIn("$script:HistoryRecoveryTarget=[Math]::Max(1,[Math]::Min(50,[int]$script:S.HistoryRecoveryCount))", body)
+        self.assertIn("$script:HistoryRecoveryTarget=Get-HistoryRecoveryTargetCount", body)
         self.assertIn("if($seen -ge $script:HistoryRecoveryTarget)", body)
+        self.assertIn("$script:HistoryRecoveryNewCount++", body)
+        self.assertIn("HistoryRecoveryExistingPaths", body)
+
+    def test_recovery_can_follow_ticker_recent_count(self):
+        self.assertIn("HistoryRecoverySyncTickerCount = $true", SOURCE)
+        self.assertIn("function Get-HistoryRecoveryTargetCount", SOURCE)
+        self.assertIn("$RecoverySyncCheck.Text='전광판 최근 N회와 동일'", SOURCE)
+        self.assertIn("$RecoveryCount.Enabled=(-not [bool]$RecoverySyncCheck.Checked)", SOURCE)
+        self.assertIn("$script:S.HistoryRecoverySyncTickerCount=[bool]$RecoverySyncCheck.Checked", SOURCE)
 
     def test_ticker_summary_filters_markdown_only_noise(self):
         summary = re.search(r"function Get-HistoryTickerSummaryLines.*?function Get-TickerBriefingRecords", SOURCE, re.S)
@@ -453,7 +466,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.31'", SOURCE)
+        self.assertIn("Trace 'START 1.4.32'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -711,7 +724,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.31'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.32'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

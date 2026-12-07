@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.31'
-$script:AppVersion='1.4.31'
+Trace 'START 1.4.32'
+$script:AppVersion='1.4.32'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -406,6 +406,7 @@ function Default-Settings {
         TickerOrderMode = 'Sequential'
         TickerPauseOnHover = $true
         HistoryRecoveryCount = 10
+        HistoryRecoverySyncTickerCount = $true
         HistoryAutoDeleteEnabled = $false
         HistoryAutoDeleteValue = 24
         HistoryAutoDeleteUnit = 'Hours'
@@ -440,7 +441,7 @@ function Load-Settings {
     if (Test-Path $SettingsPath) {
         try {
             $r = Get-Content $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryCount','HistoryAutoDeleteEnabled','HistoryAutoDeleteValue','HistoryAutoDeleteUnit','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','HistoryBoardSplitDistance','HistoryBoardMaximized','HistoryBoardColumnWeights','HistoryBoardColumnOrder','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
+            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryCount','HistoryRecoverySyncTickerCount','HistoryAutoDeleteEnabled','HistoryAutoDeleteValue','HistoryAutoDeleteUnit','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','HistoryBoardSplitDistance','HistoryBoardMaximized','HistoryBoardColumnWeights','HistoryBoardColumnOrder','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
                 if ($null -ne $r.$n) { $o.$n = $r.$n }
             }
         } catch { Log ("settings load failed: " + $_.Exception.Message) }
@@ -452,7 +453,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.31: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.32: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -538,6 +539,8 @@ $script:LoginProfileApplyInProgress = $false
 $script:HistoryRecoveryTimer = $null
 $script:HistoryRecoveryStarted = $false
 $script:HistoryRecoverySeen = @{}
+$script:HistoryRecoveryExistingPaths = @{}
+$script:HistoryRecoveryNewCount = 0
 $script:HistoryRecoveryStableRounds = 0
 $script:HistoryRecoveryLastCount = -1
 $script:HistoryRecoveryScrolls = 0
@@ -1118,6 +1121,21 @@ function Scroll-WebViewHistoryEarlier {
 }
 
 
+function Get-HistoryRecoveryTargetCount {
+    $n=10
+    try{
+        if([bool]$script:S.HistoryRecoverySyncTickerCount){
+            $n=[int]$script:S.TickerBriefingCount
+        }else{
+            $n=[int]$script:S.HistoryRecoveryCount
+        }
+    }catch{
+        try{$n=[int]$script:S.HistoryRecoveryCount}catch{}
+    }
+    return [Math]::Max(1,[Math]::Min(50,$n))
+}
+
+
 function Stop-HistoryRecovery([string]$Reason='done') {
     try {
         if($null -ne $script:HistoryRecoveryTimer){
@@ -1126,15 +1144,21 @@ function Stop-HistoryRecovery([string]$Reason='done') {
             $script:HistoryRecoveryTimer=$null
         }
     } catch {}
-    Log ("history recovery stopped reason=" + $Reason + " seen=" + $script:HistoryRecoverySeen.Count + " scrolls=" + $script:HistoryRecoveryScrolls)
-    $script:HistoryRecoveryStarted=$false
+
+    $seen=[int]$script:HistoryRecoverySeen.Count
+    $newCount=[int]$script:HistoryRecoveryNewCount
     $runTarget=[Math]::Max(1,[Math]::Min(50,[int]$script:HistoryRecoveryTarget))
-    if($script:HistoryRecoverySeen.Count -ge $runTarget){
-        Set-HistoryRecoveryStatus ("복구 완료 " + $script:HistoryRecoverySeen.Count + "/" + $runTarget)
+    Log ("history recovery stopped reason=" + $Reason + " seen=" + $seen + " new=" + $newCount + " scrolls=" + $script:HistoryRecoveryScrolls)
+    $script:HistoryRecoveryStarted=$false
+
+    if($Reason -eq 'target-reached' -or $Reason -eq 'confirmed-history-end'){
+        Set-HistoryRecoveryStatus ("복구 완료 · 확인 " + $seen + "/" + $runTarget + " · 신규 " + $newCount)
+    } elseif($Reason -eq 'user-cancel'){
+        Set-HistoryRecoveryStatus ("복구 취소 · 확인 " + $seen + "/" + $runTarget + " · 신규 " + $newCount)
     } elseif($Reason -eq 'exit'){
         Set-HistoryRecoveryStatus '종료'
     } else {
-        Set-HistoryRecoveryStatus ("복구 종료 " + $script:HistoryRecoverySeen.Count + "/" + $runTarget + " · " + $Reason)
+        Set-HistoryRecoveryStatus ("복구 종료 · 확인 " + $seen + "/" + $runTarget + " · 신규 " + $newCount + " · " + $Reason)
     }
 
     if($Reason -ne 'exit'){
@@ -1149,18 +1173,27 @@ function Stop-HistoryRecovery([string]$Reason='done') {
         try{
             $cb=$script:HistoryRecoveryCompletionCallback
             $script:HistoryRecoveryCompletionCallback=$null
-            if($null -ne $cb){& $cb $Reason $script:HistoryRecoverySeen.Count $runTarget}
+            if($null -ne $cb){& $cb $Reason $seen $runTarget $newCount}
         }catch{Log ('history recovery completion callback failed: '+$_.Exception.Message)}
         $script:HistoryRecoveryProgressCallback=$null
     }
 }
 
+
 function Start-HistoryRecovery {
     if($script:HistoryRecoveryStarted){ return }
     $script:HistoryRecoveryStarted=$true
 
-    $script:HistoryRecoveryTarget=[Math]::Max(1,[Math]::Min(50,[int]$script:S.HistoryRecoveryCount))
+    $script:HistoryRecoveryTarget=Get-HistoryRecoveryTargetCount
     $script:HistoryRecoverySeen=@{}
+    $script:HistoryRecoveryExistingPaths=@{}
+    $script:HistoryRecoveryNewCount=0
+    try{
+        foreach($f in @(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue)){
+            try{$script:HistoryRecoveryExistingPaths[[IO.Path]::GetFullPath($f.FullName).ToLowerInvariant()]=$true}catch{}
+        }
+    }catch{}
+
     $script:HistoryRecoveryStableRounds=0
     $script:HistoryRecoveryLastCount=-1
     $script:HistoryRecoveryScrolls=0
@@ -1172,7 +1205,7 @@ function Start-HistoryRecovery {
     $script:HistoryRecoveryConnectionMisses=0
     $script:HistoryRecoveryBatchMisses=0
     $script:HistoryRecoveryStartedAt=Get-Date
-    Set-HistoryRecoveryStatus ("복구 준비 0/" + $script:HistoryRecoveryTarget)
+    Set-HistoryRecoveryStatus ("확인 0/" + $script:HistoryRecoveryTarget + " · 신규 0")
 
     try{
         if($script:WebView2Ready -and $null -ne $script:WebView.CoreWebView2){
@@ -1220,13 +1253,24 @@ function Start-HistoryRecovery {
                 try{$sum=@($item.summary)}catch{}
                 if(-not (Test-NonoBriefingContent $raw $sum)){ continue }
                 $h=Get-NonoHash $raw
+
                 if(-not $script:HistoryRecoverySeen.ContainsKey($h)){
                     $script:HistoryRecoverySeen[$h]=$true
                     $stamp=$null;$mid='';$cid=''
                     try{$stamp=$item.timestamp}catch{}
                     try{$mid=[string]$item.messageId}catch{}
                     try{$cid=[string]$item.conversationId}catch{}
-                    [void](Save-HistoryEntry $raw $sum 'Startup-Recovery' ([string]$script:S.NonoUrl) $stamp $mid $cid ([string]$stamp))
+
+                    $savedPath=Save-HistoryEntry $raw $sum 'Startup-Recovery' ([string]$script:S.NonoUrl) $stamp $mid $cid ([string]$stamp)
+                    if(-not [string]::IsNullOrWhiteSpace([string]$savedPath)){
+                        try{
+                            $savedKey=[IO.Path]::GetFullPath([string]$savedPath).ToLowerInvariant()
+                            if(-not $script:HistoryRecoveryExistingPaths.ContainsKey($savedKey)){
+                                $script:HistoryRecoveryExistingPaths[$savedKey]=$true
+                                $script:HistoryRecoveryNewCount++
+                            }
+                        }catch{}
+                    }
                 }
             }
 
@@ -1255,11 +1299,12 @@ function Start-HistoryRecovery {
                 $script:HistoryRecoveryNoMoveRounds=0
             }
 
-            Set-HistoryRecoveryStatus ("복구 " + $seen + "/" + $script:HistoryRecoveryTarget + " · 메시지 " + $assistantCount + "개 · 탐색 " + $script:HistoryRecoveryScrolls + "회")
-            Log ("history recovery progress seen=" + $seen + "/" + $script:HistoryRecoveryTarget + " assistants=" + $assistantCount + " stable=" + $script:HistoryRecoveryStableRounds + " scrolls=" + $script:HistoryRecoveryScrolls)
+            Set-HistoryRecoveryStatus ("확인 " + $seen + "/" + $script:HistoryRecoveryTarget + " · 신규 " + $script:HistoryRecoveryNewCount + " · 탐색 " + $script:HistoryRecoveryScrolls + "회")
+            Log ("history recovery progress seen=" + $seen + "/" + $script:HistoryRecoveryTarget + " new=" + $script:HistoryRecoveryNewCount + " assistants=" + $assistantCount + " stable=" + $script:HistoryRecoveryStableRounds + " scrolls=" + $script:HistoryRecoveryScrolls)
+
             try{
                 $pcb=$script:HistoryRecoveryProgressCallback
-                if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls}
+                if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount}
             }catch{Log ('history recovery progress callback failed: '+$_.Exception.Message)}
 
             if($seen -ge $script:HistoryRecoveryTarget){
@@ -1267,14 +1312,14 @@ function Start-HistoryRecovery {
                 return
             }
 
-            # Only call it a history end after both the DOM signature and the
-            # actual scroll result have remained unchanged.  A separate long
-            # safety timeout prevents an endless spinner without mislabelling
-            # a simple scroll-count limit as the end of history.
-            if($script:HistoryRecoveryStableRounds -ge 12 -and $script:HistoryRecoveryNoMoveRounds -ge 6){
+            # First observation is the baseline. Two more unchanged/no-move
+            # observations after six seconds are enough to finish an already
+            # complete history in roughly 6~8 seconds.
+            if($elapsed -ge 6 -and $script:HistoryRecoveryStableRounds -ge 2 -and $script:HistoryRecoveryNoMoveRounds -ge 2){
                 Stop-HistoryRecovery 'confirmed-history-end'
                 return
             }
+
             if($script:HistoryRecoveryScrolls -ge 80){
                 Stop-HistoryRecovery 'recovery-timeout'
                 return
@@ -1295,6 +1340,7 @@ function Start-HistoryRecovery {
     Log ("history recovery started target=" + $script:HistoryRecoveryTarget)
     $timer.Start()
 }
+
 
 function Get-WebViewExtractScript {
     return @'
@@ -4896,8 +4942,25 @@ function Show-HistoryBoard([string]$SelectPath='') {
             & $updateTickerControls
         }catch{Log ('history candidate preview failed: '+$_.Exception.Message)}
     })
+    $historyRecoveryResultTimer=New-Object System.Windows.Forms.Timer
+    $historyRecoveryResultTimer.Interval=4500
+    $historyRecoveryResultTimer.Add_Tick({
+        try{
+            $historyRecoveryResultTimer.Stop()
+            if(-$dlg.IsDisposed){
+                $recover.Text='누락 복구'
+                & $loadRows
+            }
+        }catch{}
+    })
+
     $recover.Add_Click({
         try{
+            if($script:HistoryRecoveryStarted){
+                Stop-HistoryRecovery 'user-cancel'
+                return
+            }
+
             if(-not $script:WebView2Connected){
                 [System.Windows.Forms.MessageBox]::Show(
                     '노노 채팅 연결 후 사용할 수 있습니다.',
@@ -4908,26 +4971,36 @@ function Show-HistoryBoard([string]$SelectPath='') {
                 return
             }
 
-            $recover.Enabled=$false
-            $recover.Text='복구 0/'+[int]$script:S.HistoryRecoveryCount
+            $historyRecoveryResultTimer.Stop()
+            $target=Get-HistoryRecoveryTargetCount
+            $recover.Enabled=$true
+            $recover.Text='복구 취소'
+            $count.Text=('확인 0/'+$target+' · 신규 0')
             $script:HistoryRecoveryCompletionCallback=$null
             $script:HistoryRecoveryProgressCallback=$null
             Stop-HistoryRecovery 'manual-restart'
 
             $script:HistoryRecoveryProgressCallback={
-                param($seen,$target,$assistantCount,$scrolls)
+                param($seen,$target,$assistantCount,$scrolls,$newCount)
                 try{
-                    if(-not $dlg.IsDisposed){$recover.Text=('복구 '+$seen+'/'+$target)}
+                    if(-$dlg.IsDisposed){
+                        $recover.Text='복구 취소'
+                        $count.Text=('확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
+                    }
                 }catch{}
             }.GetNewClosure()
 
             $script:HistoryRecoveryCompletionCallback={
-                param($reason,$seen,$target)
+                param($reason,$seen,$target,$newCount)
                 try{
-                    if(-not $dlg.IsDisposed){
+                    if(-$dlg.IsDisposed){
                         $recover.Enabled=$true
-                        $recover.Text='누락 복구'
                         & $loadRows
+                        if($reason -eq 'user-cancel'){$recover.Text=('취소 · 신규 '+$newCount+'개')}
+                        elseif($reason -eq 'target-reached' -or $reason -eq 'confirmed-history-end'){$recover.Text=('완료 · 추가 '+$newCount+'개')}
+                        else{$recover.Text='복구 종료'}
+                        $historyRecoveryResultTimer.Stop()
+                        $historyRecoveryResultTimer.Start()
                     }
                 }catch{}
             }.GetNewClosure()
@@ -5105,6 +5178,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
         try{
             try{$previewBindTimer.Stop();$previewBindTimer.Dispose()}catch{}
             try{$historyLayoutSaveTimer.Stop();$historyLayoutSaveTimer.Dispose()}catch{}
+            try{$historyRecoveryResultTimer.Stop();$historyRecoveryResultTimer.Dispose()}catch{}
             $script:HistoryRecoveryCompletionCallback=$null
             $script:HistoryRecoveryProgressCallback=$null
             Save-HistoryBoardLayout $dlg $split $grid
@@ -5555,6 +5629,7 @@ function Save-Settings {
             TickerOrderMode=[string]$script:S.TickerOrderMode
             TickerPauseOnHover=[bool]$script:S.TickerPauseOnHover
             HistoryRecoveryCount=[int]$script:S.HistoryRecoveryCount
+            HistoryRecoverySyncTickerCount=[bool]$script:S.HistoryRecoverySyncTickerCount
             HistoryAutoDeleteEnabled=[bool]$script:S.HistoryAutoDeleteEnabled
             HistoryAutoDeleteValue=[int]$script:S.HistoryAutoDeleteValue
             HistoryAutoDeleteUnit=[string]$script:S.HistoryAutoDeleteUnit
@@ -7634,6 +7709,7 @@ function Show-Settings {
     $oldTickerOrderMode=[string]$script:S.TickerOrderMode
     $oldTickerPauseOnHover=[bool]$script:S.TickerPauseOnHover
     $oldHistoryRecoveryCount=[int]$script:S.HistoryRecoveryCount
+    $oldHistoryRecoverySyncTickerCount=[bool]$script:S.HistoryRecoverySyncTickerCount
     $oldHistoryAutoDeleteEnabled=[bool]$script:S.HistoryAutoDeleteEnabled
     $oldHistoryAutoDeleteValue=[int]$script:S.HistoryAutoDeleteValue
     $oldHistoryAutoDeleteUnit=[string]$script:S.HistoryAutoDeleteUnit
@@ -7989,12 +8065,22 @@ function Show-Settings {
     $RecoveryCount.Maximum=50
     $RecoveryCount.Value=[decimal][Math]::Max(1,[Math]::Min(50,[int]$script:S.HistoryRecoveryCount))
     $RecoveryCount.Width=58
+    if([bool]$script:S.HistoryRecoverySyncTickerCount){
+        $RecoveryCount.Value=[decimal][Math]::Max(1,[Math]::Min(50,[int]$script:S.TickerBriefingCount))
+        $RecoveryCount.Enabled=$false
+    }
     $RecoveryPanel.Controls.Add($RecoveryCount)
     $RecoverySuffix=New-Object System.Windows.Forms.Label
     $RecoverySuffix.Text='회'
     $RecoverySuffix.AutoSize=$true
     $RecoverySuffix.Padding=New-Object System.Windows.Forms.Padding(2,10,8,0)
     $RecoveryPanel.Controls.Add($RecoverySuffix)
+    $RecoverySyncCheck=New-Object System.Windows.Forms.CheckBox
+    $RecoverySyncCheck.Text='전광판 최근 N회와 동일'
+    $RecoverySyncCheck.Checked=[bool]$script:S.HistoryRecoverySyncTickerCount
+    $RecoverySyncCheck.AutoSize=$true
+    $RecoverySyncCheck.Padding=New-Object System.Windows.Forms.Padding(4,7,8,0)
+    $RecoveryPanel.Controls.Add($RecoverySyncCheck)
     $RecoveryNow=New-Object System.Windows.Forms.Button
     $RecoveryNow.Text='지금 복구 실행'
     $RecoveryNow.AutoSize=$true
@@ -8041,18 +8127,66 @@ function Show-Settings {
     $table.Controls.Add($RecoveryWrap,1,13)
     $script:HistoryRecoveryStatusLabel=$RecoveryStatus
 
+    $RecoveryResultTimer=New-Object System.Windows.Forms.Timer
+    $RecoveryResultTimer.Interval=4500
+    $RecoveryResultTimer.Add_Tick({
+        try{
+            $RecoveryResultTimer.Stop()
+            if(-$dlg.IsDisposed){$RecoveryNow.Text='지금 복구 실행'}
+        }catch{}
+    })
+
     $RecoveryNow.Add_Click({
         try{
-            $script:S.HistoryRecoveryCount=[int]$RecoveryCount.Value
-            $script:HistoryRecoveryTarget=[Math]::Max(1,[Math]::Min(50,[int]$script:S.HistoryRecoveryCount))
+            if($script:HistoryRecoveryStarted){
+                Stop-HistoryRecovery 'user-cancel'
+                return
+            }
+
+            $RecoveryResultTimer.Stop()
+            $script:S.HistoryRecoverySyncTickerCount=[bool]$RecoverySyncCheck.Checked
+            if([bool]$RecoverySyncCheck.Checked){
+                $script:S.HistoryRecoveryCount=[int]$TickerCount.Value
+            }else{
+                $script:S.HistoryRecoveryCount=[int]$RecoveryCount.Value
+            }
+
+            $script:HistoryRecoveryCompletionCallback=$null
+            $script:HistoryRecoveryProgressCallback=$null
             Stop-HistoryRecovery 'manual-restart'
-            $script:HistoryRecoveryStarted=$false
+
+            $script:HistoryRecoveryProgressCallback={
+                param($seen,$target,$assistantCount,$scrolls,$newCount)
+                try{
+                    if(-$dlg.IsDisposed){
+                        $RecoveryNow.Text='복구 취소'
+                        Set-HistoryRecoveryStatus ('확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
+                    }
+                }catch{}
+            }.GetNewClosure()
+
+            $script:HistoryRecoveryCompletionCallback={
+                param($reason,$seen,$target,$newCount)
+                try{
+                    if(-$dlg.IsDisposed){
+                        if($reason -eq 'user-cancel'){$RecoveryNow.Text=('취소 · 신규 '+$newCount+'개')}
+                        elseif($reason -eq 'target-reached' -or $reason -eq 'confirmed-history-end'){$RecoveryNow.Text=('완료 · 추가 '+$newCount+'개')}
+                        else{$RecoveryNow.Text='복구 종료'}
+                        $RecoveryResultTimer.Stop()
+                        $RecoveryResultTimer.Start()
+                    }
+                }catch{}
+            }.GetNewClosure()
+
             if($script:WebView2Connected){
+                $RecoveryNow.Text='복구 취소'
                 Start-HistoryRecovery
             }else{
                 Set-HistoryRecoveryStatus 'WebView2 연결 후 실행 가능'
+                $RecoveryNow.Text='지금 복구 실행'
             }
         }catch{
+            $RecoveryNow.Text='지금 복구 실행'
             Set-HistoryRecoveryStatus ('복구 실행 오류: '+$_.Exception.Message)
         }
     })
@@ -8119,6 +8253,22 @@ function Show-Settings {
     $TickerCountPanel.Controls.Add($TickerCount)
     $TickerCountPanel.Controls.Add($TickerCountSuffix)
     $TickerSettings.Controls.Add($TickerCountPanel,0,1)
+
+    $RecoverySyncCheck.Add_CheckedChanged({
+        try{
+            $RecoveryCount.Enabled=(-not [bool]$RecoverySyncCheck.Checked)
+            if([bool]$RecoverySyncCheck.Checked){
+                $RecoveryCount.Value=[decimal][Math]::Max(1,[Math]::Min(50,[int]$TickerCount.Value))
+            }
+        }catch{}
+    })
+    $TickerCount.Add_ValueChanged({
+        try{
+            if([bool]$RecoverySyncCheck.Checked){
+                $RecoveryCount.Value=[decimal][Math]::Max(1,[Math]::Min(50,[int]$TickerCount.Value))
+            }
+        }catch{}
+    })
 
     $TickerFontPanel=New-Object System.Windows.Forms.FlowLayoutPanel
     $TickerFontPanel.Dock=[System.Windows.Forms.DockStyle]::Fill
@@ -8407,6 +8557,7 @@ function Show-Settings {
         $script:S.TickerOrderMode=$oldTickerOrderMode
         $script:S.TickerPauseOnHover=$oldTickerPauseOnHover
         $script:S.HistoryRecoveryCount=$oldHistoryRecoveryCount
+        $script:S.HistoryRecoverySyncTickerCount=$oldHistoryRecoverySyncTickerCount
         $script:S.HistoryAutoDeleteEnabled=$oldHistoryAutoDeleteEnabled
         $script:S.HistoryAutoDeleteValue=$oldHistoryAutoDeleteValue
         $script:S.HistoryAutoDeleteUnit=$oldHistoryAutoDeleteUnit
@@ -8441,7 +8592,8 @@ function Show-Settings {
         $script:S.TickerHoldSeconds=[int]$TickerHold.Value
         $script:S.TickerOrderMode=if($TickerOrderBox.SelectedIndex -eq 1){'Random'}else{'Sequential'}
         $script:S.TickerPauseOnHover=[bool]$PauseHoverCheck.Checked
-        $script:S.HistoryRecoveryCount=[int]$RecoveryCount.Value
+        $script:S.HistoryRecoverySyncTickerCount=[bool]$RecoverySyncCheck.Checked
+        $script:S.HistoryRecoveryCount=if([bool]$RecoverySyncCheck.Checked){[int]$TickerCount.Value}else{[int]$RecoveryCount.Value}
         $script:S.HistoryAutoDeleteEnabled=[bool]$RetentionCheck.Checked
         $script:S.HistoryAutoDeleteValue=[int]$RetentionValue.Value
         $script:S.HistoryAutoDeleteUnit=if($RetentionUnit.SelectedIndex -eq 1){'Days'}else{'Hours'}
@@ -8506,7 +8658,10 @@ function Show-Settings {
             $settingsFooter.BringToFront()
         }catch{}
     })
-    $dlg.Add_FormClosed({ $script:HistoryRecoveryStatusLabel=$null })
+    $dlg.Add_FormClosed({
+        try{$RecoveryResultTimer.Stop();$RecoveryResultTimer.Dispose()}catch{}
+        $script:HistoryRecoveryStatusLabel=$null
+    })
     [void]$dlg.ShowDialog($Form)
 }
 
