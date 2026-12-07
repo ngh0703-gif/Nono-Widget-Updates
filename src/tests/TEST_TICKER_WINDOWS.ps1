@@ -309,14 +309,14 @@ try{
 # History timestamp regression: a local DateTime must not receive another
 # timezone conversion, and messageTimestamp is authoritative over bad capturedAt.
 $localInput=[datetime]::SpecifyKind([datetime]'2026-12-07 18:03:22',[System.DateTimeKind]::Local)
-$localOut=Convert-NonoHistoryDate $localInput [datetime]::MinValue
+$localOut=Convert-NonoHistoryDate $localInput ([datetime]::MinValue)
 if($localOut.Ticks -ne $localInput.Ticks){throw 'Local history timestamp shifted during conversion'}
 $bad=[pscustomobject]@{
   capturedAt='2026-12-08T03:03:22+09:00'
   messageTimestamp='2026-12-07T08:01:38Z'
 }
-$effective=Get-HistoryRecordCapturedAt $bad [datetime]::MinValue
-$expected=Convert-NonoHistoryDate '2026-12-07T08:01:38Z' [datetime]::MinValue
+$effective=Get-HistoryRecordCapturedAt $bad ([datetime]::MinValue)
+$expected=Convert-NonoHistoryDate '2026-12-07T08:01:38Z' ([datetime]::MinValue)
 if($effective.Ticks -ne $expected.Ticks){throw 'History record did not prefer original messageTimestamp'}
 
 $retainTemp=Join-Path ([IO.Path]::GetTempPath()) ('NonoRetention_'+[guid]::NewGuid().ToString('N'))
