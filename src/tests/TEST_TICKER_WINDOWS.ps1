@@ -9,7 +9,8 @@ if($errors.Count -gt 0){ throw ('PowerShell syntax error: '+$errors[0].Message) 
 
 $needed=@(
   'Remove-NonoBriefingMarker','Split-CompactSummaryByUnicodeSymbol','Split-NonoSummaryParts','Normalize-SummaryLines',
-  'Test-NonoLeadingPartMarker','Test-NonoBriefingContent','Test-HistoryRecordRegularBriefing','Get-HistoryTickerExcludedParts','Get-HistoryTickerSummaryLines','Get-BriefingTickerItems',
+  'Test-NonoLeadingPartMarker','Test-NonoBriefingContent','Test-HistoryRecordRegularBriefing','Get-HistoryTickerExcludedParts','Get-HistoryTickerSummaryLines',
+  'Get-TickerBriefingRecords','Select-TickerBriefingWindow','Get-BriefingTickerItems','Get-TickerPoolManageRows',
   'Get-TickerSpeedValues','Get-NextTickerIndex','Set-CurrentTickerIndex','Fill-HistoryBoardGrid',
   'Get-NonoHash','Get-NonoEventKey','Test-AndRememberNonoEvent','Test-HistoryMatch','Save-HistoryEntry',
   'Test-AlertKeywordMatch','Set-HistoryTickerExcludedParts','Set-HistoryTickerWholeExcluded','Set-HistoryMainExcluded','Get-LatestActiveBriefingRecord'
