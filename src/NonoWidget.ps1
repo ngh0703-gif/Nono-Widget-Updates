@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.26'
-$script:AppVersion='1.4.26'
+Trace 'START 1.4.27'
+$script:AppVersion='1.4.27'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -449,7 +449,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.26: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.27: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -3822,15 +3822,17 @@ function Get-TickerHtml($Current,$Next,[bool]$WindowChrome=$false) {
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:$($t.Head);color:$($t.Text);}
 body{font-family:'$font','Segoe UI Emoji','Segoe UI Symbol','Malgun Gothic',sans-serif;font-size:${fs}pt;font-weight:$weight;}
 #stage{position:relative;box-sizing:border-box;width:100%;height:100%;overflow:hidden;border-top:1px solid $($t.Border);border-bottom:1px solid $($t.Border);background:$($t.Head);}
+#track{position:absolute;left:0;top:0;height:100%;display:none;align-items:center;white-space:nowrap;will-change:transform;backface-visibility:hidden;}
+.trackItem{position:relative;left:auto;top:auto;height:100%;box-sizing:border-box;display:flex;align-items:center;white-space:nowrap;padding:0 10px;margin-right:18px;flex:0 0 auto;}
 .item{position:absolute;left:0;top:0;height:100%;box-sizing:border-box;display:flex;align-items:center;white-space:nowrap;padding:0 10px;will-change:transform,opacity;backface-visibility:hidden;}
-.item a{color:$($t.Text);text-decoration:none;cursor:pointer;white-space:nowrap;}
-.item a:hover{color:$accent;text-decoration:underline;}
+.item a,.trackItem a{color:$($t.Text);text-decoration:none;cursor:pointer;white-space:nowrap;}
+.item a:hover,.trackItem a:hover{color:$accent;text-decoration:underline;}
 #empty{position:absolute;left:10px;top:0;height:100%;display:flex;align-items:center;color:$($t.Muted);}
 #moveZone{display:none;position:absolute;z-index:50;left:0;top:0;width:16px;height:100%;cursor:move;background:transparent;}
 #sizeZone{display:none;position:absolute;z-index:51;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 45%,$accent 46%,$accent 52%,transparent 53%,transparent 64%,$accent 65%,$accent 71%,transparent 72%);}
 $windowAnchorCss
 </style></head><body>
-<div id="stage"><div id="a" class="item"></div><div id="b" class="item"></div><div id="empty"></div><div id="moveZone" title="이동"></div><div id="sizeZone" title="크기 조절"></div></div>
+<div id="stage"><div id="track"></div><div id="a" class="item"></div><div id="b" class="item"></div><div id="empty"></div><div id="moveZone" title="이동"></div><div id="sizeZone" title="크기 조절"></div></div>
 <script>
 (function(){
   var items=$itemsJson;
@@ -3842,7 +3844,7 @@ $windowAnchorCss
   function validResume(){return !!(resume&&resume.key===streamKey&&resume.mode===mode);}
   if(validResume()&&finiteNum(resume.currentIndex))startIndex=Math.max(0,Math.min(items.length-1,Number(resume.currentIndex)|0));
   window.nonoFreeze=function(){paused=true;return true;};
-  var stage=document.getElementById('stage'), a=document.getElementById('a'), b=document.getElementById('b'), empty=document.getElementById('empty');
+  var stage=document.getElementById('stage'), track=document.getElementById('track'), a=document.getElementById('a'), b=document.getElementById('b'), empty=document.getElementById('empty');
   var moveZone=document.getElementById('moveZone'),sizeZone=document.getElementById('sizeZone');
   if($windowChromeJs){
     moveZone.style.display='block';sizeZone.style.display='block';
@@ -3898,63 +3900,78 @@ $windowAnchorCss
   function waitUnpaused(ms,done){var elapsed=0,last=Date.now();function tick(){var now=Date.now();if(!paused)elapsed+=(now-last);last=now;if(elapsed>=ms){done();return;}setTimeout(tick,50);}setTimeout(tick,50);}
 
   if(mode==='scroll'){
-    var useResume=validResume()&&finiteNum(resume.ax)&&finiteNum(resume.aIdx);
-    var aIdx=useResume?Math.max(0,Math.min(items.length-1,Number(resume.aIdx)|0)):startIndex;
-    var bIdx=(useResume&&finiteNum(resume.bIdx))?Math.max(0,Math.min(items.length-1,Number(resume.bIdx)|0)):generateNext();
-    setNode(a,aIdx);setNode(b,bIdx);a.style.display='flex';b.style.display='flex';
-    var gap=18, ax=useResume?Number(resume.ax):8, bx=(useResume&&finiteNum(resume.bx))?Number(resume.bx):0, last=null, layoutToken=0;
-    a.style.left='0px';b.style.left='0px';
-    function place(node,x){node.style.transform='translate3d('+x+'px,0,0)';}
-    // v1.0: measure only the item's rendered width, never its screen X/Y.
-    // getBoundingClientRect().left/right can fluctuate in the legacy WebBrowser
-    // while CSS transforms are moving; using those coordinates every few frames
-    // caused the follower item to be nudged repeatedly and created long blank gaps.
-    function measuredItemWidth(node){
+    // v2 continuous strip: all news items live in one flex track.  The old
+    // two-element leader/follower engine repeatedly recalculated independent
+    // X positions in legacy WebBrowser and could leave a blank area followed by
+    // a sudden jump.  Moving one strip removes that entire failure mode.
+    a.style.display='none';b.style.display='none';track.style.display='flex';
+    var gap=18,last=null,targetBuffer=16;
+    var useScrollResume=validResume()&&Number(resume.scrollV)===2&&finiteNum(resume.trackX)&&Array.isArray(resume.queue)&&resume.queue.length>0;
+    var trackX=useScrollResume?Number(resume.trackX):8;
+
+    function appendTrack(idx){
+      idx=Math.max(0,Math.min(items.length-1,Number(idx)|0));
+      var node=document.createElement('div');
+      node.className='trackItem';
+      setNode(node,idx);
+      track.appendChild(node);
+    }
+    function firstTrackIndex(){
       try{
-        // Measure the actual news text first.  In legacy WebBrowser an
-        // absolutely-positioned flex .item can report a width close to the
-        // whole ticker stage even when its anchor text is short.  Using that
-        // container width creates a screen-sized blank gap before the next item.
-        var link=(node&&node.querySelector)?node.querySelector('a'):null;
-        if(link){
-          var lw=Math.max(Number(link.offsetWidth)||0,Number(link.scrollWidth)||0);
-          if(link.getBoundingClientRect){var r=link.getBoundingClientRect();lw=Math.max(lw,Number(r.width)||0);}
-          if(lw>0)return Math.max(1,Math.ceil(lw)+20);
-        }
-        var fallback=Math.max(Number(node&&node.scrollWidth)||0,Number(node&&node.offsetWidth)||0);
-        return Math.max(1,fallback);
-      }catch(e){return 1;}
+        var n=track.firstChild;
+        if(!n)return startIndex;
+        var v=Number(n.getAttribute('data-index'));
+        return finiteNum(v)?Math.max(0,Math.min(items.length-1,v|0)):startIndex;
+      }catch(e){return startIndex;}
     }
-    function alignFollower(){
-      bx=ax+measuredItemWidth(a)+gap;
-      place(b,bx);
+    function queueState(){
+      var out=[],nodes=track.children;
+      for(var i=0;i<nodes.length;i++){
+        var v=Number(nodes[i].getAttribute('data-index'));
+        if(finiteNum(v))out.push(Math.max(0,Math.min(items.length-1,v|0)));
+      }
+      return out;
     }
-    function settleFollower(){
-      var token=++layoutToken;
-      // Emoji/font fallback can settle shortly after innerHTML is assigned.
-      // Re-measure from the current leader position, so corrections are absolute
-      // and cannot accumulate into an ever-growing blank gap.
-      setTimeout(function(){if(token===layoutToken)alignFollower();},120);
-      setTimeout(function(){if(token===layoutToken)alignFollower();},500);
+    function fillTrack(){
+      var guard=0;
+      while(track.children.length<targetBuffer&&guard++<targetBuffer+4)appendTrack(generateNext());
     }
-    place(a,ax);
-    if(useResume){place(b,bx);}else{alignFollower();settleFollower();}
+    function placeTrack(){track.style.transform='translateX('+trackX+'px)';}
+
+    if(useScrollResume){
+      for(var qi=0;qi<resume.queue.length&&qi<targetBuffer;qi++){
+        var qv=Number(resume.queue[qi]);
+        if(finiteNum(qv))appendTrack(qv);
+      }
+    }
+    if(!track.children.length)appendTrack(startIndex);
+    fillTrack();
+    var currentTrack=firstTrackIndex();
+    syncIndex(currentTrack);
+    placeTrack();
+
     window.nonoGetState=function(){
-      return JSON.stringify({v:1,key:streamKey,mode:mode,currentIndex:aIdx,aIdx:aIdx,bIdx:bIdx,ax:ax,bx:bx,genIndex:genIndex,genRepeat:genRepeat,rngState:rngState});
+      return JSON.stringify({v:2,scrollV:2,key:streamKey,mode:mode,currentIndex:firstTrackIndex(),trackX:trackX,queue:queueState(),genIndex:genIndex,genRepeat:genRepeat,rngState:rngState});
     };
-    try{window.onresize=function(){alignFollower();};}catch(e){}
+
     function frame(ts){
       if(last===null)last=ts;
       var dt=Math.max(0.001,Math.min(0.080,(ts-last)/1000));last=ts;
       if(paused){requestAnimationFrame(frame);return;}
-      var dx=pxPerSec*dt;ax-=dx;bx-=dx;
-      place(a,ax);place(b,bx);
-      if(ax+measuredItemWidth(a)<-8){
-        var old=a;a=b;b=old;
-        aIdx=bIdx;ax=bx;
-        syncIndex(aIdx);
-        bIdx=generateNext();setNode(b,bIdx);b.style.display='flex';
-        alignFollower();settleFollower();
+      trackX-=pxPerSec*dt;
+      placeTrack();
+
+      var guard=0;
+      while(track.firstChild&&guard++<4){
+        var first=track.firstChild;
+        var span=Math.max(1,Number(first.offsetWidth)||1)+gap;
+        if(trackX+span>-1)break;
+        trackX+=span;
+        track.removeChild(first);
+        appendTrack(generateNext());
+        var nowIndex=firstTrackIndex();
+        if(nowIndex!==currentTrack){currentTrack=nowIndex;syncIndex(currentTrack);}
+        placeTrack();
       }
       requestAnimationFrame(frame);
     }

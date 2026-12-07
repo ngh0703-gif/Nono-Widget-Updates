@@ -400,21 +400,23 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$settingsFooter.Height=76", SOURCE)
 
 
-    def test_v1_scroll_spacing_is_measured_on_placement_without_cumulative_nudges(self):
-        self.assertIn("Trace 'START 1.4.26'", SOURCE)
-        self.assertIn("var gap=18", SOURCE)
-        self.assertIn("function measuredItemWidth(node)", SOURCE)
-        self.assertIn("if(lw>0)return Math.max(1,Math.ceil(lw)+20);", SOURCE)
-        self.assertIn("var fallback=Math.max(Number(node&&node.scrollWidth)||0,Number(node&&node.offsetWidth)||0);", SOURCE)
-        self.assertIn("whole ticker stage", SOURCE)
-        self.assertIn("function alignFollower()", SOURCE)
-        self.assertIn("bx=ax+measuredItemWidth(a)+gap;", SOURCE)
-        self.assertIn("setTimeout(function(){if(token===layoutToken)alignFollower();},120);", SOURCE)
-        self.assertIn("setTimeout(function(){if(token===layoutToken)alignFollower();},500);", SOURCE)
-        self.assertIn("window.onresize=function(){alignFollower();};", SOURCE)
-        self.assertNotIn("function repairVisualOverlap()", SOURCE)
-        self.assertNotIn("collisionFrame", SOURCE)
-        self.assertNotIn("bx+=deficit", SOURCE)
+    def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
+        self.assertIn("Trace 'START 1.4.27'", SOURCE)
+        self.assertIn('id="track"', SOURCE)
+        self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
+        self.assertIn("node.className='trackItem';", SOURCE)
+        self.assertIn("trackX-=pxPerSec*dt;", SOURCE)
+        self.assertIn("trackX+=span;", SOURCE)
+        self.assertIn("track.removeChild(first);", SOURCE)
+        self.assertIn("appendTrack(generateNext());", SOURCE)
+        self.assertIn("translateX('+trackX+'px)", SOURCE)
+        self.assertIn("scrollV:2", SOURCE)
+        self.assertIn("queue:queueState()", SOURCE)
+        self.assertNotIn("function measuredItemWidth(node)", SOURCE)
+        self.assertNotIn("function alignFollower()", SOURCE)
+        self.assertNotIn("bx=ax+measuredItemWidth(a)+gap;", SOURCE)
+        self.assertNotIn("translate3d('+x+'px,0,0)", SOURCE)
+
 
     def test_v136_retired_convenience_and_bridge_code_is_gone(self):
         for token in (
@@ -496,7 +498,7 @@ class TickerContractTests(unittest.TestCase):
             "window.nonoGetState", "window.nonoFreeze",
             "Capture-TickerPlaybackState $TickerBrowser",
             "Capture-TickerPlaybackState $script:TickerMiniBrowser",
-            "resume.ax", "resume.aIdx", "function finiteNum(v)",
+            "resume.trackX", "resume.queue", "scrollV:2", "function finiteNum(v)",
         ):
             self.assertIn(token, SOURCE)
         self.assertNotIn("Number.isFinite", SOURCE)
@@ -627,7 +629,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.26'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.27'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
