@@ -3378,7 +3378,7 @@ function Repair-HistoryTimestamps {
                 $messageTs='';try{$messageTs=[string]$o.messageTimestamp}catch{}
                 if($source -ne 'HistoryBoard-Current' -or [string]::IsNullOrWhiteSpace($messageTs)){continue}
 
-                $correct=Convert-NonoHistoryDate $messageTs [datetime]::MinValue
+                $correct=Convert-NonoHistoryDate $messageTs ([datetime]::MinValue)
                 if($correct -le [datetime]'2000-01-01'){continue}
                 $stored=Convert-NonoHistoryDate ([string]$o.capturedAt) $f.LastWriteTime
                 if([Math]::Abs(($stored-$correct).TotalMinutes) -lt 2){continue}
