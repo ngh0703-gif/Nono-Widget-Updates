@@ -80,7 +80,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.29 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.30 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -117,7 +117,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.29'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.30'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -140,7 +140,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.29'''){throw 'v1.4.29 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.30'''){throw 'v1.4.30 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -367,6 +367,18 @@ try{
   if(-not(Test-Path -LiteralPath $selected)){throw 'History UI first row is not selectable'}
   $selectedBody=[string](Get-Content -LiteralPath $selected -Raw -Encoding UTF8 | ConvertFrom-Json).raw
   if([string]::IsNullOrWhiteSpace($selectedBody)){throw 'History UI selected body is empty'}
+
+  # Whole ticker exclusion must move the selected briefing to the very bottom
+  # of the history-board list, while the remaining active briefings stay above it.
+  Set-HistoryTickerWholeExcluded $selected $true
+  [void](Fill-HistoryBoardGrid $grid '' $null)
+  $lastRow=$grid.Rows[$grid.Rows.Count-1]
+  if([string]$lastRow.Tag -ne [string]$selected){throw 'History UI whole-excluded briefing did not move to the bottom'}
+  if([string]$lastRow.Cells['ticker'].Value -ne 'X'){throw 'History UI bottom row does not show whole-excluded ticker status'}
+  Set-HistoryTickerWholeExcluded $selected $false
+  [void](Fill-HistoryBoardGrid $grid '' $null)
+  if([string]$grid.Rows[0].Tag -ne [string]$selected){throw 'History UI re-included briefing did not return to newest-first position'}
+
   [void](Fill-HistoryBoardGrid $grid 'UI-7' $null)
   if($grid.Rows.Count -ne 1){throw "History UI search expected 1 row, got $($grid.Rows.Count)"}
   $partPath=[string]$grid.Rows[0].Tag
@@ -382,7 +394,7 @@ if($null -eq $latest -or [string]$latest.Path -eq [string]$partPath){throw 'Main
   $afterDelete=Fill-HistoryBoardGrid $grid '' $null
   if($afterDelete.StoredCount -ne 16 -or $grid.Rows.Count -ne 12){throw 'History UI selected deletion/refresh failed'}
   $grid.Dispose()
-  Write-Host 'PASS: message identity/notification sequence and WinForms history grid 17/13 regression'
+  Write-Host 'PASS: message identity/notification sequence, history whole-exclusion bottom-sort, and WinForms history grid 17/13 regression'
 } finally {Remove-Item $uiTemp -Recurse -Force -ErrorAction SilentlyContinue}
 $script:S=[pscustomobject]@{TickerSpeed='Slow'}
 $sv=Get-TickerSpeedValues
@@ -402,7 +414,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.29 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.30 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -439,7 +451,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.29'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.30'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -462,7 +474,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.29'''){throw 'v1.4.29 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.30'''){throw 'v1.4.30 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}

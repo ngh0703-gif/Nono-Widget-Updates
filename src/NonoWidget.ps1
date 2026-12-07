@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.29'
-$script:AppVersion='1.4.29'
+Trace 'START 1.4.30'
+$script:AppVersion='1.4.30'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -449,7 +449,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.29: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.30: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -4295,7 +4295,10 @@ function Fill-HistoryBoardGrid([System.Windows.Forms.DataGridView]$Grid,[string]
         }
         if(-not $dup){$unique.Add($rec)}else{Log ('history duplicate collapsed path=' + [IO.Path]::GetFileName([string]$rec.Path))}
     }
-    $displayRecords=@($unique.ToArray())
+    # In the history board, whole-ticker-excluded briefings are grouped at the
+    # very bottom. Active rows remain newest-first, so excluding a briefing
+    # immediately exposes the next active briefing near the top.
+    $displayRecords=@($unique.ToArray() | Sort-Object @{Expression={$x=$false;try{$x=[bool]$_.Data.tickerExcluded}catch{};if($x){1}else{0}};Ascending=$true}, @{Expression={[datetime]$_.CapturedAt};Descending=$true})
     $Grid.Rows.Clear()
     $regularCount=0
     foreach($rec in $displayRecords){

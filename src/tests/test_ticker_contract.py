@@ -120,6 +120,8 @@ class TickerContractTests(unittest.TestCase):
     def test_history_binding_restores_stable_row_flow(self):
         self.assertIn("function Fill-HistoryBoardGrid", SOURCE)
         self.assertIn("$stats=Fill-HistoryBoardGrid $grid $filter $t", SOURCE)
+        self.assertIn("$x=[bool]$_.Data.tickerExcluded", SOURCE)
+        self.assertIn("if($x){1}else{0}", SOURCE)
         self.assertIn("$grid.Add_SelectionChanged($showSelected)", SOURCE)
         self.assertIn("$previewState.Html=Build-MainSummaryHtml", SOURCE)
         self.assertIn("$preview.DocumentText=[string]$previewState.Html", SOURCE)
@@ -426,7 +428,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.29'", SOURCE)
+        self.assertIn("Trace 'START 1.4.30'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -684,7 +686,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.29'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.30'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
