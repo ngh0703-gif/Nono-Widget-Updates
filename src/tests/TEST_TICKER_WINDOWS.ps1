@@ -118,7 +118,7 @@ if($sourceText -match 'translate3d'){throw 'Legacy per-item 3D transform still p
 if($sourceText -notmatch '노노 전광판 후보 관리'){throw 'Interactive ticker-candidate manager missing'}
 if($sourceText -notmatch 'function Get-TickerBriefingRecords'){throw 'Shared ticker briefing-record selector missing'}
 if($sourceText -notmatch 'function Select-TickerBriefingWindow'){throw 'Shared ticker recent-window selector missing'}
-if($sourceText -notmatch "\$grid\.Columns\.Add\('rank','순번'\)"){throw 'Ticker candidate recent-rank column missing'}
+if(-not $sourceText.Contains("$" + "grid.Columns.Add('rank','순번')")){throw 'Ticker candidate recent-rank column missing'}
 if($sourceText -notmatch '실제 브리핑 ' -or $sourceText -notmatch '재생 파트 ' -or $sourceText -notmatch '제외 브리핑 '){throw 'Ticker candidate summary line missing'}
 if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch 'history preference ticker pool refreshed'){throw 'Immediate ticker preference refresh contract missing'}
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
