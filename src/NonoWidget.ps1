@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.25'
-$script:AppVersion='1.4.25'
+Trace 'START 1.4.26'
+$script:AppVersion='1.4.26'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -449,7 +449,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.25: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.26: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -3911,15 +3911,19 @@ $windowAnchorCss
     // caused the follower item to be nudged repeatedly and created long blank gaps.
     function measuredItemWidth(node){
       try{
-        var w=Math.max(1,Number(node.offsetWidth)||0,Number(node.scrollWidth)||0);
+        // Measure the actual news text first.  In legacy WebBrowser an
+        // absolutely-positioned flex .item can report a width close to the
+        // whole ticker stage even when its anchor text is short.  Using that
+        // container width creates a screen-sized blank gap before the next item.
         var link=(node&&node.querySelector)?node.querySelector('a'):null;
         if(link){
           var lw=Math.max(Number(link.offsetWidth)||0,Number(link.scrollWidth)||0);
           if(link.getBoundingClientRect){var r=link.getBoundingClientRect();lw=Math.max(lw,Number(r.width)||0);}
-          w=Math.max(w,Math.ceil(lw)+20);
+          if(lw>0)return Math.max(1,Math.ceil(lw)+20);
         }
-        return Math.max(1,w);
-      }catch(e){return Math.max(1,Number(node.offsetWidth)||1);}
+        var fallback=Math.max(Number(node&&node.scrollWidth)||0,Number(node&&node.offsetWidth)||0);
+        return Math.max(1,fallback);
+      }catch(e){return 1;}
     }
     function alignFollower(){
       bx=ax+measuredItemWidth(a)+gap;
