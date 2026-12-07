@@ -4451,9 +4451,8 @@ function Fill-HistoryBoardGrid([System.Windows.Forms.DataGridView]$Grid,[string]
         $mainStatus=if($mainExcluded){'X'}else{'O'}
         $dt=[datetime]$rec.CapturedAt
         $pinned=Test-HistoryPinnedRecord $o
-        $pinPrefix=''
-        if($pinned){$pinPrefix='★ '}
-        $displayTitle=$pinPrefix+(Remove-NonoBriefingMarker ([string]$o.title))
+        $displayTitle=Remove-NonoBriefingMarker ([string]$o.title)
+        if($pinned){$displayTitle='★ '+$displayTitle}
         $n=$Grid.Rows.Add($dt.ToString('MM-dd'),$dt.ToString('HH:mm'),$displayTitle,$tickerStatus,$mainStatus)
         $Grid.Rows[$n].Tag=[string]$rec.Path
         if(($wholeExcluded -or $mainExcluded) -and $null -ne $Theme){
