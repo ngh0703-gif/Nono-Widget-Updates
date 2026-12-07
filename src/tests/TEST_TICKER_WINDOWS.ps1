@@ -134,7 +134,7 @@ if($sourceText -notmatch 'function Select-TickerBriefingWindow'){throw 'Shared t
 if(-not $sourceText.Contains("$" + "grid.Columns.Add('rank','순번')")){throw 'Ticker candidate recent-rank column missing'}
 if($sourceText -notmatch '실제 브리핑 ' -or $sourceText -notmatch '재생 파트 ' -or $sourceText -notmatch '제외 브리핑 '){throw 'Ticker candidate summary line missing'}
 if($sourceText -notmatch '\$context=@\(\$activeContext \+ \$excludedContext\)'){throw 'Excluded candidate briefings are not grouped at the bottom'}
-if($sourceText -notmatch "\$poolPreview\.Text='후보 미리보기'"){throw 'History-board candidate preview button missing'}
+if(-not $sourceText.Contains("$" + "poolPreview.Text='후보 미리보기'")){throw 'History-board candidate preview button missing'}
 if($sourceText -notmatch 'Show-TickerPoolPreview \$dlg'){throw 'History-board candidate preview button is not wired'}
 if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch 'history preference ticker pool refreshed'){throw 'Immediate ticker preference refresh contract missing'}
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
