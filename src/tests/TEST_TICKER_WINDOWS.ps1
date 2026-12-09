@@ -202,7 +202,7 @@ if($sourceText -notmatch '\$elapsed -ge 6' -or $sourceText -notmatch 'StableRoun
 if($sourceText -notmatch 'const maxNodes=Math\.max\(24,Math\.min\(80,\$n\*8\)\);'){throw 'Recovery DOM parsing is not bounded'}
 if($sourceText -match 'items:items\.slice\(-200\)'){throw 'Legacy parse-all recovery payload still present'}
 if($sourceText -notmatch 'processedCount:nodes\.length'){throw 'Recovery processed-node telemetry missing'}
-if($sourceText -notmatch "\$json=Wait-AsyncTask \$task 5500"){throw 'Recovery batch timeout not reduced'}
+if(-not $sourceText.Contains("$" + "json=Wait-AsyncTask $" + "task 5500")){throw 'Recovery batch timeout not reduced'}
 if($sourceText -notmatch '이전 기록 탐색 ' -or $sourceText -notmatch '응답 재시도 '){throw 'Recovery stage feedback missing'}
 if($sourceText -match 'TaskbarOverflowOpen\s*=|ScheduleTaskbarReassert|OnTaskbarWinEvent|Xaml_WindowedPopupClass'){throw 'Obsolete overflow popup fight code remains'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
