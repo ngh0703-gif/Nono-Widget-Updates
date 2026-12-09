@@ -483,6 +483,16 @@ class TickerContractTests(unittest.TestCase):
         self.assertIsNotNone(fill)
         self.assertIn("kind -eq 'manual-current'", fill.group(0))
 
+    def test_messenger_popup_header_has_safe_vertical_room(self):
+        block = re.search(r"function Show-MessengerPopup.*?function Show-CustomFallbackToast", SOURCE, re.S)
+        self.assertIsNotNone(block)
+        body = block.group(0)
+        self.assertIn("Math]::Max(150", body)
+        self.assertIn("System.Drawing.Size(320,150)", body)
+        self.assertIn("SizeType]::Absolute,64", body)
+        self.assertIn("SizeType]::Absolute,28", body)
+        self.assertIn("Padding(1,6,1,6)", body)
+
     def test_messenger_popup_remembers_geometry_and_uses_full_body(self):
         block = re.search(r"function Show-MessengerPopup.*?function Show-CustomFallbackToast", SOURCE, re.S)
         self.assertIsNotNone(block)
@@ -516,7 +526,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.36'", SOURCE)
+        self.assertIn("Trace 'START 1.4.37'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -791,7 +801,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.36'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.37'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
