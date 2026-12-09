@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.33'
-$script:AppVersion='1.4.33'
+Trace 'START 1.4.34'
+$script:AppVersion='1.4.34'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -453,7 +453,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.33: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.34: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -1035,8 +1035,21 @@ function Get-HistoryRecoveryExtractScript([int]$Limit) {
     return '';
   }
 
-  let nodes=Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
-  if(!nodes.length)nodes=Array.from(document.querySelectorAll('article')).filter(n=>(n.innerText||'').trim().length>0);
+  let allNodes=Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
+  if(!allNodes.length)allNodes=Array.from(document.querySelectorAll('article')).filter(n=>(n.innerText||'').trim().length>0);
+
+  // Long Nono chats can materialize a large DOM. Parsing every assistant
+  // message can make ExecuteScriptAsync exceed the recovery timeout. Recovery
+  // only needs a bounded window: newest rows for the target and oldest rows
+  // that just appeared after scrolling upward.
+  const maxNodes=Math.max(24,Math.min(80,$n*8));
+  let nodes=allNodes;
+  if(allNodes.length>maxNodes){
+    const headCount=Math.max(8,Math.floor(maxNodes/3));
+    const tailCount=maxNodes-headCount;
+    nodes=allNodes.slice(0,headCount).concat(allNodes.slice(-tailCount));
+  }
+
   const items=[];
   for(const node of nodes){
     const text=textOf(node);
@@ -1044,12 +1057,10 @@ function Get-HistoryRecoveryExtractScript([int]$Limit) {
     items.push({text:text,summary:summary(text),timestamp:timestamp(node),messageId:messageId(node),conversationId:(location.pathname||'/')});
   }
   return {
-    // Return every currently materialized briefing (bounded for IPC size), not
-    // merely the newest target rows.  Virtualized ChatGPT history can replace
-    // newer DOM nodes while older nodes are loaded.
-    items:items.slice(-200),
-    assistantCount:nodes.length,
-    firstText:nodes.length ? norm((nodes[0].innerText||'')).slice(0,160) : ''
+    items:items,
+    assistantCount:allNodes.length,
+    processedCount:nodes.length,
+    firstText:allNodes.length ? norm((allNodes[0].innerText||'')).slice(0,160) : ''
   };
 })()
 "@
@@ -1059,7 +1070,7 @@ function Get-HistoryRecoveryBatch([int]$Limit) {
     try {
         if(-not $script:WebView2Ready -or $null -eq $script:WebView -or $null -eq $script:WebView.CoreWebView2){ return $null }
         $task=$script:WebView.CoreWebView2.ExecuteScriptAsync((Get-HistoryRecoveryExtractScript $Limit))
-        $json=Wait-AsyncTask $task 9000
+        $json=Wait-AsyncTask $task 5500
         if([string]::IsNullOrWhiteSpace([string]$json)){ return $null }
         return ($json | ConvertFrom-Json)
     } catch {
@@ -1146,7 +1157,7 @@ function Scroll-WebViewHistoryEarlier {
 })()
 '@
         $task=$script:WebView.CoreWebView2.ExecuteScriptAsync($js)
-        $json=Wait-AsyncTask $task 8000
+        $json=Wait-AsyncTask $task 5000
         if([string]::IsNullOrWhiteSpace([string]$json)){ return $null }
         return ($json | ConvertFrom-Json)
     } catch {
@@ -1271,11 +1282,24 @@ function Start-HistoryRecovery {
             }
             $script:HistoryRecoveryConnectionMisses=0
 
+            Set-HistoryRecoveryStatus ("읽는 중 · 확인 " + $script:HistoryRecoverySeen.Count + "/" + $script:HistoryRecoveryTarget + " · 신규 " + $script:HistoryRecoveryNewCount)
+            try{
+                $pcb=$script:HistoryRecoveryProgressCallback
+                if($null -ne $pcb){& $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget 0 $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '읽는 중'}
+            }catch{}
+
             $batch=Get-HistoryRecoveryBatch $script:HistoryRecoveryTarget
+            if(-not $script:HistoryRecoveryStarted){return}
+
             if($null -eq $batch){
                 $script:HistoryRecoveryBatchMisses++
-                Set-HistoryRecoveryStatus ("복구 응답 대기 " + $script:HistoryRecoveryBatchMisses + "/3")
-                if($script:HistoryRecoveryBatchMisses -ge 3){Stop-HistoryRecovery 'batch-unavailable'}
+                $retryStage=("응답 재시도 " + $script:HistoryRecoveryBatchMisses + "/2")
+                Set-HistoryRecoveryStatus ($retryStage + " · 확인 " + $script:HistoryRecoverySeen.Count + "/" + $script:HistoryRecoveryTarget)
+                try{
+                    $pcb=$script:HistoryRecoveryProgressCallback
+                    if($null -ne $pcb){& $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget 0 $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount $retryStage}
+                }catch{}
+                if($script:HistoryRecoveryBatchMisses -ge 2){Stop-HistoryRecovery 'batch-unavailable'}
                 return
             }
             $script:HistoryRecoveryBatchMisses=0
@@ -1312,6 +1336,8 @@ function Start-HistoryRecovery {
             $seen=$script:HistoryRecoverySeen.Count
             $assistantCount=0
             try{$assistantCount=[int]$batch.assistantCount}catch{}
+            $processedCount=0
+            try{$processedCount=[int]$batch.processedCount}catch{}
             $firstText=''
             try{$firstText=[string]$batch.firstText}catch{}
 
@@ -1334,12 +1360,12 @@ function Start-HistoryRecovery {
                 $script:HistoryRecoveryNoMoveRounds=0
             }
 
-            Set-HistoryRecoveryStatus ("확인 " + $seen + "/" + $script:HistoryRecoveryTarget + " · 신규 " + $script:HistoryRecoveryNewCount + " · 탐색 " + $script:HistoryRecoveryScrolls + "회")
-            Log ("history recovery progress seen=" + $seen + "/" + $script:HistoryRecoveryTarget + " new=" + $script:HistoryRecoveryNewCount + " assistants=" + $assistantCount + " stable=" + $script:HistoryRecoveryStableRounds + " scrolls=" + $script:HistoryRecoveryScrolls)
+            Set-HistoryRecoveryStatus ("분석 완료 · 확인 " + $seen + "/" + $script:HistoryRecoveryTarget + " · 신규 " + $script:HistoryRecoveryNewCount + " · 탐색 " + $script:HistoryRecoveryScrolls + "회")
+            Log ("history recovery progress seen=" + $seen + "/" + $script:HistoryRecoveryTarget + " new=" + $script:HistoryRecoveryNewCount + " assistants=" + $assistantCount + " processed=" + $processedCount + " stable=" + $script:HistoryRecoveryStableRounds + " scrolls=" + $script:HistoryRecoveryScrolls)
 
             try{
                 $pcb=$script:HistoryRecoveryProgressCallback
-                if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount}
+                if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '분석 완료'}
             }catch{Log ('history recovery progress callback failed: '+$_.Exception.Message)}
 
             if($seen -ge $script:HistoryRecoveryTarget){
@@ -1361,7 +1387,14 @@ function Start-HistoryRecovery {
             }
 
             $script:HistoryRecoveryScrolls++
+            $scrollStage=("이전 기록 탐색 " + $script:HistoryRecoveryScrolls + "회")
+            Set-HistoryRecoveryStatus ($scrollStage + " · 확인 " + $seen + "/" + $script:HistoryRecoveryTarget + " · 신규 " + $script:HistoryRecoveryNewCount)
+            try{
+                $pcb=$script:HistoryRecoveryProgressCallback
+                if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount $scrollStage}
+            }catch{}
             $scrollInfo=Scroll-WebViewHistoryEarlier
+            if(-not $script:HistoryRecoveryStarted){return}
             if($null -ne $scrollInfo){
                 try{$script:HistoryRecoveryLastScrollChanged=[int]$scrollInfo.changed}catch{$script:HistoryRecoveryLastScrollChanged=0}
                 try{$script:HistoryRecoveryLastScrollClicked=[string]$scrollInfo.clicked}catch{$script:HistoryRecoveryLastScrollClicked=''}
@@ -5021,11 +5054,12 @@ function Show-HistoryBoard([string]$SelectPath='') {
             Stop-HistoryRecovery 'manual-restart'
 
             $script:HistoryRecoveryProgressCallback={
-                param($seen,$target,$assistantCount,$scrolls,$newCount)
+                param($seen,$target,$assistantCount,$scrolls,$newCount,$stage)
                 try{
                     if(-$dlg.IsDisposed){
                         $recover.Text='복구 취소'
-                        $count.Text=('확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
+                        $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
+                        $count.Text=('확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
                     }
                 }catch{}
             }.GetNewClosure()
@@ -8201,11 +8235,12 @@ function Show-Settings {
             Stop-HistoryRecovery 'manual-restart'
 
             $script:HistoryRecoveryProgressCallback={
-                param($seen,$target,$assistantCount,$scrolls,$newCount)
+                param($seen,$target,$assistantCount,$scrolls,$newCount,$stage)
                 try{
                     if(-$dlg.IsDisposed){
                         $RecoveryNow.Text='복구 취소'
-                        Set-HistoryRecoveryStatus ('확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
+                        $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
+                        Set-HistoryRecoveryStatus ('확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
                     }
                 }catch{}
             }.GetNewClosure()

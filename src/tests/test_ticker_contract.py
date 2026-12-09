@@ -251,7 +251,7 @@ class TickerContractTests(unittest.TestCase):
 
     def test_recovery_history_button_shows_progress(self):
         self.assertIn("$recover.Text='복구 취소'", SOURCE)
-        self.assertIn("$count.Text=('확인 '+$seen+'/'+$target+' · 신규 '+$newCount)", SOURCE)
+        self.assertIn("$count.Text=('확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)", SOURCE)
         self.assertIn("$recover.Text=('완료 · 추가 '+$newCount+'개')", SOURCE)
         self.assertIn("$recover.Text=('취소 · 신규 '+$newCount+'개')", SOURCE)
         self.assertIn("$historyRecoveryResultTimer.Interval=4500", SOURCE)
@@ -264,6 +264,21 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("if($seen -ge $script:HistoryRecoveryTarget)", body)
         self.assertIn("$script:HistoryRecoveryNewCount++", body)
         self.assertIn("HistoryRecoveryExistingPaths", body)
+
+    def test_recovery_dom_work_is_bounded_and_progress_is_visible(self):
+        extract = re.search(r"function Get-HistoryRecoveryExtractScript.*?function Get-HistoryRecoveryBatch", SOURCE, re.S)
+        self.assertIsNotNone(extract)
+        body = extract.group(0)
+        self.assertIn("const maxNodes=Math.max(24,Math.min(80,$n*8));", body)
+        self.assertIn("nodes=allNodes.slice(0,headCount).concat(allNodes.slice(-tailCount));", body)
+        self.assertIn("processedCount:nodes.length", body)
+        self.assertNotIn("items:items.slice(-200)", body)
+        self.assertIn("$json=Wait-AsyncTask $task 5500", SOURCE)
+        self.assertIn("$json=Wait-AsyncTask $task 5000", SOURCE)
+        self.assertIn("'읽는 중'", SOURCE)
+        self.assertIn("'분석 완료'", SOURCE)
+        self.assertIn("이전 기록 탐색 ", SOURCE)
+        self.assertIn("응답 재시도 ", SOURCE)
 
     def test_recovery_can_follow_ticker_recent_count(self):
         self.assertIn("HistoryRecoverySyncTickerCount = $true", SOURCE)
@@ -466,7 +481,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.33'", SOURCE)
+        self.assertIn("Trace 'START 1.4.34'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -741,7 +756,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.33'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.34'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
