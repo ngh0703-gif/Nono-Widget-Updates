@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.36'
-$script:AppVersion='1.4.36'
+Trace 'START 1.4.37'
+$script:AppVersion='1.4.37'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -390,7 +390,7 @@ function Default-Settings {
         MessengerPopupX = -1
         MessengerPopupY = -1
         MessengerPopupWidth = 420
-        MessengerPopupHeight = 170
+        MessengerPopupHeight = 190
         MessengerFontSize = 10
         NotificationSoundEnabled = $true
         NotificationSoundType = 'ClassicDingDong'
@@ -7237,7 +7237,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $script:ActiveMessengerPopup=$null
 
         $popupWidth=[int][Math]::Max(320,[Math]::Min(900,[int]$script:S.MessengerPopupWidth))
-        $popupHeight=[int][Math]::Max(110,[Math]::Min(600,[int]$script:S.MessengerPopupHeight))
+        $popupHeight=[int][Math]::Max(150,[Math]::Min(600,[int]$script:S.MessengerPopupHeight))
         $popup=New-Object NonoResponsiveForm
         $script:ActiveMessengerPopup=$popup
         $popup.Text=''
@@ -7245,7 +7245,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $popup.ShowInTaskbar=$false
         $popup.TopMost=$true
         $popup.StartPosition=[System.Windows.Forms.FormStartPosition]::Manual
-        $popup.MinimumSize=New-Object System.Drawing.Size(320,110)
+        $popup.MinimumSize=New-Object System.Drawing.Size(320,150)
         $popup.MaximumSize=New-Object System.Drawing.Size(900,600)
         $popup.ResizeBorder=8
         $popup.ClientSize=New-Object System.Drawing.Size($popupWidth,$popupHeight)
@@ -7273,7 +7273,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $root.BackColor=[System.Drawing.Color]::White
         $root.RowCount=2
         $root.ColumnCount=1
-        [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,48)))
+        [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,64)))
         [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
         $popup.Controls.Add($root)
 
@@ -7291,7 +7291,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
 
         $icon=New-Object System.Windows.Forms.PictureBox
         $icon.Dock=[System.Windows.Forms.DockStyle]::Fill
-        $icon.Margin=New-Object System.Windows.Forms.Padding(0,2,8,2)
+        $icon.Margin=New-Object System.Windows.Forms.Padding(0,5,8,5)
         $icon.SizeMode=[System.Windows.Forms.PictureBoxSizeMode]::Zoom
         $pngPath=Join-Path $PSScriptRoot 'nono.png'
         if(Test-Path $pngPath){try{$icon.Image=[System.Drawing.Image]::FromFile($pngPath)}catch{}}
@@ -7303,7 +7303,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $titlePanel.BackColor=[System.Drawing.Color]::White
         $titlePanel.RowCount=2
         $titlePanel.ColumnCount=1
-        [void]$titlePanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,22)))
+        [void]$titlePanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,28)))
         [void]$titlePanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
         $header.Controls.Add($titlePanel,1,0)
 
@@ -7345,7 +7345,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $close.BackColor=[System.Drawing.Color]::White
         $close.ForeColor=[System.Drawing.Color]::FromArgb(100,105,115)
         $close.Dock=[System.Windows.Forms.DockStyle]::Fill
-        $close.Margin=New-Object System.Windows.Forms.Padding(1,4,1,8)
+        $close.Margin=New-Object System.Windows.Forms.Padding(1,6,1,6)
         $header.Controls.Add($close,3,0)
 
         $body=New-Object System.Windows.Forms.WebBrowser
