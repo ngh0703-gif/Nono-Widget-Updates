@@ -134,6 +134,17 @@ class TickerContractTests(unittest.TestCase):
             self.assertIn(token, SOURCE)
         self.assertNotIn("$isActuallyNew = ($newRaw -ne $script:LastRaw)", SOURCE)
 
+    def test_live_history_uses_receipt_clock_not_content_time(self):
+        accept = re.search(r"function Accept-NonoRaw.*?function Stop-WebViewObserverInstallTimer", SOURCE, re.S)
+        self.assertIsNotNone(accept)
+        body = accept.group(0)
+        self.assertIn("[string]$ReceivedAt=''", body)
+        self.assertIn("$captureClock=[object](Get-Date)", body)
+        self.assertIn("$captureClock=[string]$ReceivedAt", body)
+        self.assertIn("([string]$msg.at)", SOURCE)
+        self.assertNotIn("$Source $SourceUrl $MessageTimestamp $MessageId", body)
+        self.assertIn("if(node.contains(t)) continue;", SOURCE)
+
     def test_notification_sequence_contract(self):
         rows = [
             ("m1", "일반 답변입니다", False),
@@ -313,7 +324,13 @@ class TickerContractTests(unittest.TestCase):
             self.assertIn(token, SOURCE)
         current = re.search(r"function Save-CurrentAnswerForHistoryBoard.*?function Show-MainPanelFromHistoryRecord", SOURCE, re.S)
         self.assertIsNotNone(current)
-        self.assertIn("$captured=[string]$script:MainMessageTimestamp", current.group(0))
+        self.assertIn("$captured=[object](Get-Date)", current.group(0))
+        self.assertNotIn("$captured=[string]$script:MainMessageTimestamp", current.group(0))
+        captured = re.search(r"function Get-HistoryRecordCapturedAt.*?function Test-HistoryPinnedRecord", SOURCE, re.S)
+        self.assertIsNotNone(captured)
+        self.assertLess(captured.group(0).index("$captured=''"), captured.group(0).index("$messageTs=''"))
+        self.assertIn("history timestamp restored from filename", SOURCE)
+        self.assertIn("if($stored.Date -eq $fileStamp.Date){continue}", SOURCE)
         save = re.search(r"function Save-HistoryEntry.*?function Test-NonoTrayNotificationState", SOURCE, re.S)
         self.assertIsNotNone(save)
         self.assertIn("Convert-NonoHistoryDate $CapturedAt $now", save.group(0))
@@ -481,7 +498,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.34'", SOURCE)
+        self.assertIn("Trace 'START 1.4.35'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -756,7 +773,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.34'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.35'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

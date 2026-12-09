@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.34'
-$script:AppVersion='1.4.34'
+Trace 'START 1.4.35'
+$script:AppVersion='1.4.35'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -453,7 +453,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.34: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.35: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -1012,8 +1012,15 @@ function Get-HistoryRecoveryExtractScript([int]$Limit) {
     try{
       let p=node;
       for(let i=0;i<6 && p;i++,p=p.parentElement){
-        const t=p.querySelector && p.querySelector('time[datetime]');
-        if(t && t.getAttribute('datetime')) return t.getAttribute('datetime');
+        if(!p.querySelectorAll)continue;
+        const times=Array.from(p.querySelectorAll('time[datetime]'));
+        for(const t of times){
+          if(node.contains(t))continue;
+          const md=t.closest && t.closest('.markdown,[class*="markdown"]');
+          if(md)continue;
+          const v=t.getAttribute('datetime');
+          if(v)return v;
+        }
       }
     }catch(e){}
     return '';
@@ -1320,7 +1327,9 @@ function Start-HistoryRecovery {
                     try{$mid=[string]$item.messageId}catch{}
                     try{$cid=[string]$item.conversationId}catch{}
 
-                    $savedPath=Save-HistoryEntry $raw $sum 'Startup-Recovery' ([string]$script:S.NonoUrl) $stamp $mid $cid ([string]$stamp)
+                    $captureStamp=[object](Get-Date)
+                    if($null -ne $stamp -and -not [string]::IsNullOrWhiteSpace([string]$stamp)){$captureStamp=$stamp}
+                    $savedPath=Save-HistoryEntry $raw $sum 'Startup-Recovery' ([string]$script:S.NonoUrl) $captureStamp $mid $cid ([string]$stamp)
                     if(-not [string]::IsNullOrWhiteSpace([string]$savedPath)){
                         try{
                             $savedKey=[IO.Path]::GetFullPath([string]$savedPath).ToLowerInvariant()
@@ -1569,7 +1578,16 @@ function Get-WebViewExtractScript {
       try { const x=node.querySelector('[data-message-id]'); if(x) messageId=x.getAttribute('data-message-id') || ''; } catch(e) {}
     }
     let timestamp='';
-    try { const t=host.querySelector('time[datetime],time'); if(t) timestamp=t.getAttribute('datetime') || t.dateTime || ''; } catch(e) {}
+    try {
+      const times=Array.from(host.querySelectorAll('time[datetime],time'));
+      for(const t of times){
+        if(node.contains(t)) continue;
+        const md=t.closest && t.closest('.markdown,[class*="markdown"]');
+        if(md) continue;
+        const v=t.getAttribute('datetime') || t.dateTime || '';
+        if(v){timestamp=v;break;}
+      }
+    } catch(e) {}
     const conversationId=location.pathname || '/';
     const eventKey=messageId ? ('message|'+conversationId+'|'+messageId) :
       (timestamp ? ('time|'+conversationId+'|'+timestamp+'|'+text) : ('content|'+conversationId+'|'+text));
@@ -1750,7 +1768,16 @@ function Get-WebViewObserverScript {
       try { const x=node.querySelector('[data-message-id]'); if(x) messageId=x.getAttribute('data-message-id') || ''; } catch(e) {}
     }
     let timestamp='';
-    try { const t=host.querySelector('time[datetime],time'); if(t) timestamp=t.getAttribute('datetime') || t.dateTime || ''; } catch(e) {}
+    try {
+      const times=Array.from(host.querySelectorAll('time[datetime],time'));
+      for(const t of times){
+        if(node.contains(t)) continue;
+        const md=t.closest && t.closest('.markdown,[class*="markdown"]');
+        if(md) continue;
+        const v=t.getAttribute('datetime') || t.dateTime || '';
+        if(v){timestamp=v;break;}
+      }
+    } catch(e) {}
     const conversationId=location.pathname || '/';
     const eventKey=messageId ? ('message|'+conversationId+'|'+messageId) :
       (timestamp ? ('time|'+conversationId+'|'+timestamp+'|'+text) : ('content|'+conversationId+'|'+text));
@@ -2103,7 +2130,6 @@ function Save-CurrentAnswerForHistoryBoard {
         # user previously deleted its JSON. This makes status-board hide/delete
         # available for both normal answers and structural regular briefings.
         $captured=[object](Get-Date)
-        if(-not [string]::IsNullOrWhiteSpace([string]$script:MainMessageTimestamp)){$captured=[string]$script:MainMessageTimestamp}
         $path=Save-HistoryEntry $raw $script:MainSummaryLines 'HistoryBoard-Current' ([string]$script:S.NonoUrl) $captured ([string]$script:MainMessageId) ([string]$script:MainConversationId) ([string]$script:MainMessageTimestamp) $true $kind
         return [string]$path
     }catch{Log ('current answer history capture failed: '+$_.Exception.Message)}
@@ -2221,7 +2247,7 @@ function Test-NonoTrayNotificationState {
     return (-not $mainVisible)
 }
 
-function Accept-NonoRaw([string]$Raw,[string]$SourceUrl,[bool]$AllowNotify=$true,[string]$Source='WebView2',[object[]]$Summary=$null,[bool]$PersistSettings=$true,[string]$MessageId='',[string]$ConversationId='',[string]$MessageTimestamp='') {
+function Accept-NonoRaw([string]$Raw,[string]$SourceUrl,[bool]$AllowNotify=$true,[string]$Source='WebView2',[object[]]$Summary=$null,[bool]$PersistSettings=$true,[string]$MessageId='',[string]$ConversationId='',[string]$MessageTimestamp='',[string]$ReceivedAt='') {
     if([string]::IsNullOrWhiteSpace($Raw)){ return }
     $newRaw = [string]$Raw
     $eventKey=Get-NonoEventKey $newRaw $MessageId $ConversationId $MessageTimestamp
@@ -2274,7 +2300,9 @@ function Accept-NonoRaw([string]$Raw,[string]$SourceUrl,[bool]$AllowNotify=$true
 
         $savedHistoryPath=''
         if($AllowNotify){
-            $savedHistoryPath=[string](Save-HistoryEntry $newRaw $script:MainSummaryLines $Source $SourceUrl $MessageTimestamp $MessageId $ConversationId $MessageTimestamp)
+            $captureClock=[object](Get-Date)
+            if(-not [string]::IsNullOrWhiteSpace([string]$ReceivedAt)){$captureClock=[string]$ReceivedAt}
+            $savedHistoryPath=[string](Save-HistoryEntry $newRaw $script:MainSummaryLines $Source $SourceUrl $captureClock $MessageId $ConversationId $MessageTimestamp)
             if(-not [string]::IsNullOrWhiteSpace($savedHistoryPath) -and (Test-NonoBriefingContent $newRaw $script:MainSummaryLines)){
                 try{ Refresh-TickersAfterLiveBriefing }catch{ Log ('live briefing ticker refresh failed: '+$_.Exception.Message) }
             }
@@ -2366,7 +2394,7 @@ function Read-WebViewLatest([bool]$AllowNotify=$false,[int]$TimeoutMs=15000) {
 
         $u=''
         try { $u=[string]$script:WebView.Source.AbsoluteUri } catch {}
-        Accept-NonoRaw $text $u $AllowNotify 'WebView2-manual' $summary $true ([string]$payload.messageId) ([string]$payload.conversationId) ([string]$payload.messageTimestamp)
+        Accept-NonoRaw $text $u $AllowNotify 'WebView2-manual' $summary $true ([string]$payload.messageId) ([string]$payload.conversationId) ([string]$payload.messageTimestamp) ((Get-Date).ToString('o'))
         return $true
     } catch {
         Log ("WebView2 manual read failed: " + $_.Exception.ToString())
@@ -2651,7 +2679,7 @@ function Initialize-WebView2Bridge([bool]$ShowWindow=$false) {
                     $summary=@()
                     try { $summary=@($msg.summary) } catch {}
                     Log ("WebView2 auto payload summaryCount=" + $summary.Count + " textLength=" + ([string]$msg.text).Length)
-                    Accept-NonoRaw ([string]$msg.text) ([string]$msg.url) $allow 'WebView2-auto' $summary $true ([string]$msg.messageId) ([string]$msg.conversationId) ([string]$msg.messageTimestamp)
+                    Accept-NonoRaw ([string]$msg.text) ([string]$msg.url) $allow 'WebView2-auto' $summary $true ([string]$msg.messageId) ([string]$msg.conversationId) ([string]$msg.messageTimestamp) ([string]$msg.at)
                     if(-not $script:WebView2BaselineReady){
                         $script:WebView2BaselineReady=$true
                         Set-Unread $false
@@ -3457,15 +3485,18 @@ function Convert-NonoHistoryDate([object]$Value,[datetime]$Fallback=[datetime]::
 function Get-HistoryRecordCapturedAt($Record,[datetime]$Fallback=[datetime]::MinValue) {
     try{
         if($null -ne $Record){
-            $messageTs='';try{$messageTs=[string]$Record.messageTimestamp}catch{}
-            if(-not [string]::IsNullOrWhiteSpace($messageTs)){
-                $m=Convert-NonoHistoryDate $messageTs $Fallback
-                if($m -gt [datetime]'2000-01-01'){return $m}
-            }
+            # capturedAt is the widget's own receipt/save clock and is the only
+            # safe primary time. messageTimestamp may come from a time element
+            # rendered inside news/source content and must never override it.
             $captured='';try{$captured=[string]$Record.capturedAt}catch{}
             if(-not [string]::IsNullOrWhiteSpace($captured)){
                 $c=Convert-NonoHistoryDate $captured $Fallback
                 if($c -gt [datetime]'2000-01-01'){return $c}
+            }
+            $messageTs='';try{$messageTs=[string]$Record.messageTimestamp}catch{}
+            if(-not [string]::IsNullOrWhiteSpace($messageTs)){
+                $m=Convert-NonoHistoryDate $messageTs $Fallback
+                if($m -gt [datetime]'2000-01-01'){return $m}
             }
         }
     }catch{}
@@ -3494,18 +3525,26 @@ function Repair-HistoryTimestamps {
             try{
                 $o=Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
                 $source='';try{$source=[string]$o.source}catch{}
-                $messageTs='';try{$messageTs=[string]$o.messageTimestamp}catch{}
-                if($source -ne 'HistoryBoard-Current' -or [string]::IsNullOrWhiteSpace($messageTs)){continue}
+                if($source -ne 'HistoryBoard-Current'){continue}
 
-                $correct=Convert-NonoHistoryDate $messageTs ([datetime]::MinValue)
-                if($correct -le [datetime]'2000-01-01'){continue}
                 $stored=Convert-NonoHistoryDate ([string]$o.capturedAt) $f.LastWriteTime
-                if([Math]::Abs(($stored-$correct).TotalMinutes) -lt 2){continue}
+                $base=[IO.Path]::GetFileNameWithoutExtension($f.Name)
+                if($base.Length -lt 15){continue}
+                $stampText=$base.Substring(0,15)
+                $fileStamp=[datetime]::MinValue
+                if(-not [datetime]::TryParseExact($stampText,'yyyyMMdd-HHmmss',[System.Globalization.CultureInfo]::InvariantCulture,[System.Globalization.DateTimeStyles]::None,[ref]$fileStamp)){continue}
+                $fileStamp=[datetime]::SpecifyKind($fileStamp,[System.DateTimeKind]::Local)
 
-                $o.capturedAt=$correct.ToString('o')
+                # v1.4.31 could rewrite a current-answer record to a content-card
+                # date. Only repair when that rewrite crossed a calendar day;
+                # same-day timestamps are left untouched.
+                if($stored.Date -eq $fileStamp.Date){continue}
+                if([Math]::Abs(($stored-$fileStamp).TotalHours) -gt 48){continue}
+
+                $o.capturedAt=$fileStamp.ToString('o')
                 $o | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $f.FullName -Encoding UTF8
                 $fixed++
-                Log ('history timestamp repaired file='+$f.Name+' -> '+$correct.ToString('yyyy-MM-dd HH:mm:ss'))
+                Log ('history timestamp restored from filename file='+$f.Name+' -> '+$fileStamp.ToString('yyyy-MM-dd HH:mm:ss'))
             }catch{Log ('history timestamp repair skipped '+$f.Name+': '+$_.Exception.Message)}
         }
     }catch{Log ('history timestamp repair failed: '+$_.Exception.Message)}
