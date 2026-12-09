@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.32'
-$script:AppVersion='1.4.32'
+Trace 'START 1.4.33'
+$script:AppVersion='1.4.33'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -453,7 +453,7 @@ function Load-Settings {
         if ($ov -le 1.0) { $o.Opacity = [int][Math]::Round($ov * 100) }
     } catch { $o.Opacity = 96 }
 
-    # v1.4.32: restore the user-verified v1.4.13 independent top-level lifecycle.
+    # v1.4.33: restore the user-verified v1.4.13 independent top-level lifecycle.
     # Never trust legacy child-host/overlay state; geometry is migrated to stable adjacent docking.
     try {
         if([string]$o.TrayTickerMode -ne 'Floating'){$o.TrayTickerMode='AutoDock'}
@@ -473,6 +473,7 @@ try{
 }catch{}
 $script:Unread = $false
 $script:ReallyExit = $false
+$script:SystemShutdownInProgress = $false
 $script:StartupComplete = $false
 $script:LastRaw = ''
 $script:LastMessageKey = ''
@@ -816,6 +817,40 @@ function Check-LoginHelperFailure {
         "마지막 로그:`r`n" + $tail,
         '노노 로그인 테스트 종료'
     ) | Out-Null
+}
+
+
+function Test-NonoSystemShutdownClose([object]$EventArgs) {
+    try{
+        return ($null -ne $EventArgs -and
+                $EventArgs.CloseReason -eq [System.Windows.Forms.CloseReason]::WindowsShutDown)
+    }catch{return $false}
+}
+
+function Begin-NonoSystemShutdown([string]$Source='unknown') {
+    if($script:SystemShutdownInProgress){return}
+    $script:SystemShutdownInProgress=$true
+    $script:ReallyExit=$true
+    $script:ExitInProgress=$true
+
+    Log ('system shutdown accepted source='+$Source)
+
+    # Keep the shutdown path short. Do not dispose WebView2 or force
+    # Environment.Exit() from WM_QUERYENDSESSION/FormClosing because either can
+    # delay or veto Windows shutdown. Stop our own work, persist settings, and
+    # let Windows close all top-level windows naturally.
+    try { if($null -ne $script:MainTimer){$script:MainTimer.Stop()} } catch {}
+    try { if($null -ne $script:UpdateTimer){$script:UpdateTimer.Stop()} } catch {}
+    try { if($null -ne $script:SettingsSaveTimer){$script:SettingsSaveTimer.Stop()} } catch {}
+    try { if($null -ne $script:TickerTimer){$script:TickerTimer.Stop()} } catch {}
+    try { Stop-HistoryRecovery 'exit' } catch {}
+    try { Stop-MiniTickerAnimation } catch {}
+    try { if($null -ne $script:TickerMiniStartupTimer){$script:TickerMiniStartupTimer.Stop()} } catch {}
+    try { if($null -ne $script:MainTickerRenderTimer){$script:MainTickerRenderTimer.Stop()} } catch {}
+    try { Stop-WebViewBaselineRetry } catch {}
+    try { Stop-WebViewObserverInstallTimer } catch {}
+    try { Save-Settings } catch {}
+    try { if($null -ne $Tray){$Tray.Visible=$false} } catch {}
 }
 
 
@@ -2518,6 +2553,11 @@ function Initialize-WebView2Bridge([bool]$ShowWindow=$false) {
 
         $bf.Add_FormClosing({
             param($sender,$e)
+            if(Test-NonoSystemShutdownClose $e){
+                $e.Cancel=$false
+                Begin-NonoSystemShutdown 'internal-browser'
+                return
+            }
             if(-not $script:ReallyExit){
                 $e.Cancel=$true
                 Hide-InternalBrowser
@@ -7452,6 +7492,11 @@ function Ensure-TickerMiniWindow {
     $f.Add_FormClosing({
         param($sender,$e)
         try{
+            if(Test-NonoSystemShutdownClose $e){
+                $e.Cancel=$false
+                Begin-NonoSystemShutdown 'mini-ticker'
+                return
+            }
             if($script:TickerMiniState -ne 'Hidden' -and -not $script:ReallyExit){
                 $e.Cancel=$true
                 Log 'mini ticker unexpected close blocked'
@@ -8714,6 +8759,11 @@ $Form.Add_Move({ Schedule-SettingsSave 700 })
 
 $Form.Add_FormClosing({
     param($s,$e)
+    if(Test-NonoSystemShutdownClose $e){
+        $e.Cancel=$false
+        Begin-NonoSystemShutdown 'main-form'
+        return
+    }
     if(-not $script:ReallyExit){
         $e.Cancel=$true
         Exit-NonoWidget
@@ -8847,8 +8897,8 @@ $Form.Add_Shown({
 # keeps the process and NotifyIcon alive while the main form is hidden.
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [System.Windows.Forms.Application]::Run($Form)
-# Reached only after the user explicitly chooses Tray -> Exit
-# (ReallyExit=true and Form.Close()).
+# Reached after an explicit tray exit/update handoff or Windows shutdown.
+# WindowsShutDown FormClosing is never cancelled by the widget.
 $Tray.Visible=$false
 try { if($null -ne $script:BrowserForm -and -not $script:BrowserForm.IsDisposed){ $script:BrowserForm.Dispose() } } catch {}
 try { $Tray.Dispose() } catch {}
