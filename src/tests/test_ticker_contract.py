@@ -703,7 +703,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$settingsFooter.Height=76", SOURCE)
         self.assertIn("$bottomEdge=40", SOURCE)
         self.assertIn("RowStyle([System.Windows.Forms.SizeType]::Absolute,112)", SOURCE)
-        self.assertIn("@(42,58,42,42,42,42,42,44,44,76,64,90,100,132,200,160)", SOURCE)
+        self.assertIn("@(42,58,42,42,42,42,42,44,44,76,64,160,100,132,200,160)", SOURCE)
 
     def test_v142_history_board_uses_dedicated_layout_file_and_recovery_button(self):
         for token in (
