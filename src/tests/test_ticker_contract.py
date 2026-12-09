@@ -497,9 +497,27 @@ class TickerContractTests(unittest.TestCase):
         body = block.group(0)
         self.assertIn("Math]::Max(150", body)
         self.assertIn("System.Drawing.Size(320,150)", body)
-        self.assertIn("SizeType]::Absolute,64", body)
-        self.assertIn("SizeType]::Absolute,28", body)
-        self.assertIn("Padding(1,6,1,6)", body)
+        self.assertIn("SizeType]::Absolute,66", body)
+        self.assertIn("SizeType]::Absolute,62", body)
+        self.assertIn("SizeType]::Absolute,31", body)
+        self.assertIn("$close=New-Object System.Windows.Forms.Label", body)
+        self.assertIn("Segoe UI Symbol", body)
+        self.assertIn("TextAlign=[System.Drawing.ContentAlignment]::MiddleCenter", body)
+        self.assertIn("Padding(0,4,10,4)", body)
+
+    def test_messenger_settings_are_written_to_settings_json(self):
+        block = re.search(r"function Save-Settings.*?function Schedule-SettingsSave", SOURCE, re.S)
+        self.assertIsNotNone(block)
+        body = block.group(0)
+        for key in (
+            "NotificationPopupMode=[string]$script:S.NotificationPopupMode",
+            "MessengerPopupX=[int]$script:S.MessengerPopupX",
+            "MessengerPopupY=[int]$script:S.MessengerPopupY",
+            "MessengerPopupWidth=[int]$script:S.MessengerPopupWidth",
+            "MessengerPopupHeight=[int]$script:S.MessengerPopupHeight",
+            "MessengerFontSize=[double]$script:S.MessengerFontSize",
+        ):
+            self.assertIn(key, body)
 
     def test_messenger_popup_remembers_geometry_and_uses_full_body(self):
         block = re.search(r"function Show-MessengerPopup.*?function Show-CustomFallbackToast", SOURCE, re.S)
@@ -511,7 +529,9 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("MessengerPopupY", body)
         self.assertIn("MessengerPopupWidth", body)
         self.assertIn("MessengerPopupHeight", body)
-        self.assertIn("Save-Settings", body)
+        self.assertIn("Save-MessengerPopupGeometry", body)
+        self.assertIn("$popup.Add_Move", body)
+        self.assertIn("$popup.Add_ResizeEnd", body)
         self.assertIn("$fontName=[string]$script:S.FontName", body)
         self.assertIn("MessengerFontSize", body)
         self.assertIn("쪽지 카드 · 위치/크기 기억", SOURCE)
@@ -534,7 +554,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.38'", SOURCE)
+        self.assertIn("Trace 'START 1.4.39'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -809,7 +829,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.38'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.39'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

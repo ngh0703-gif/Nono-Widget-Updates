@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.38'
-$script:AppVersion='1.4.38'
+Trace 'START 1.4.39'
+$script:AppVersion='1.4.39'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -5897,6 +5897,12 @@ function Save-Settings {
             DetailPopupWidth=[int]$script:S.DetailPopupWidth
             DetailPopupHeight=[int]$script:S.DetailPopupHeight
             DetailCompactEnabled=[bool]$script:S.DetailCompactEnabled
+            NotificationPopupMode=[string]$script:S.NotificationPopupMode
+            MessengerPopupX=[int]$script:S.MessengerPopupX
+            MessengerPopupY=[int]$script:S.MessengerPopupY
+            MessengerPopupWidth=[int]$script:S.MessengerPopupWidth
+            MessengerPopupHeight=[int]$script:S.MessengerPopupHeight
+            MessengerFontSize=[double]$script:S.MessengerFontSize
             NotificationSoundEnabled=[bool]$script:S.NotificationSoundEnabled
             NotificationSoundType=[string]$script:S.NotificationSoundType
             SymbolCompatibilityEnabled=[bool]$script:S.SymbolCompatibilityEnabled
@@ -7231,6 +7237,25 @@ function Close-MessengerPopup {
     } catch {}
 }
 
+function Save-MessengerPopupGeometry([System.Windows.Forms.Form]$Popup,[bool]$Persist=$true) {
+    try {
+        if($null -eq $Popup){ return }
+        $w=[int]$Popup.ClientSize.Width
+        $h=[int]$Popup.ClientSize.Height
+        if($w -lt 320 -or $h -lt 150){ return }
+
+        $script:S.MessengerPopupX=[int]$Popup.Location.X
+        $script:S.MessengerPopupY=[int]$Popup.Location.Y
+        $script:S.MessengerPopupWidth=$w
+        $script:S.MessengerPopupHeight=$h
+
+        if($Persist){ Save-Settings }
+    } catch {
+        Log ('messenger popup geometry save failed: '+$_.Exception.Message)
+    }
+}
+
+
 function Show-MessengerPopup([string]$Title,[string]$Raw) {
     try {
         Close-MessengerPopup
@@ -7273,7 +7298,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $root.BackColor=[System.Drawing.Color]::White
         $root.RowCount=2
         $root.ColumnCount=1
-        [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,64)))
+        [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,66)))
         [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
         $popup.Controls.Add($root)
 
@@ -7283,15 +7308,15 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $header.BackColor=[System.Drawing.Color]::White
         $header.RowCount=1
         $header.ColumnCount=4
-        [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,48)))
+        [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,62)))
         [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
-        [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,58)))
+        [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,54)))
         [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,34)))
         $root.Controls.Add($header,0,0)
 
         $icon=New-Object System.Windows.Forms.PictureBox
         $icon.Dock=[System.Windows.Forms.DockStyle]::Fill
-        $icon.Margin=New-Object System.Windows.Forms.Padding(0,5,8,5)
+        $icon.Margin=New-Object System.Windows.Forms.Padding(0,4,10,4)
         $icon.SizeMode=[System.Windows.Forms.PictureBoxSizeMode]::Zoom
         $pngPath=Join-Path $PSScriptRoot 'nono.png'
         if(Test-Path $pngPath){try{$icon.Image=[System.Drawing.Image]::FromFile($pngPath)}catch{}}
@@ -7303,7 +7328,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $titlePanel.BackColor=[System.Drawing.Color]::White
         $titlePanel.RowCount=2
         $titlePanel.ColumnCount=1
-        [void]$titlePanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,28)))
+        [void]$titlePanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,31)))
         [void]$titlePanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
         $header.Controls.Add($titlePanel,1,0)
 
@@ -7317,6 +7342,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $sender.Font=Safe-Font $fontName ([single][Math]::Max(8,($fontSize-1))) ([System.Drawing.FontStyle]::Bold)
         $sender.ForeColor=[System.Drawing.Color]::FromArgb(35,39,48)
         $sender.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $sender.Margin=0
         $sender.TextAlign=[System.Drawing.ContentAlignment]::BottomLeft
         $titlePanel.Controls.Add($sender,0,0)
 
@@ -7325,6 +7351,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $subject.Font=Safe-Font $fontName ([single][Math]::Max(8,($fontSize-2)))
         $subject.ForeColor=[System.Drawing.Color]::FromArgb(105,110,120)
         $subject.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $subject.Margin=0
         $subject.AutoEllipsis=$true
         $subject.TextAlign=[System.Drawing.ContentAlignment]::TopLeft
         $titlePanel.Controls.Add($subject,0,1)
@@ -7334,18 +7361,21 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $timeLabel.Font=Safe-Font $fontName ([single][Math]::Max(8,($fontSize-2)))
         $timeLabel.ForeColor=[System.Drawing.Color]::FromArgb(120,125,135)
         $timeLabel.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $timeLabel.Margin=0
+        $timeLabel.Padding=New-Object System.Windows.Forms.Padding(0,0,4,0)
         $timeLabel.TextAlign=[System.Drawing.ContentAlignment]::MiddleRight
         $header.Controls.Add($timeLabel,2,0)
 
-        $close=New-Object System.Windows.Forms.Button
+        $close=New-Object System.Windows.Forms.Label
         $close.Text='×'
-        $close.Font=Safe-Font 'Segoe UI' 12
-        $close.FlatStyle=[System.Windows.Forms.FlatStyle]::Flat
-        $close.FlatAppearance.BorderSize=0
+        $close.Font=Safe-Font 'Segoe UI Symbol' 14
         $close.BackColor=[System.Drawing.Color]::White
-        $close.ForeColor=[System.Drawing.Color]::FromArgb(100,105,115)
+        $close.ForeColor=[System.Drawing.Color]::FromArgb(90,96,108)
         $close.Dock=[System.Windows.Forms.DockStyle]::Fill
-        $close.Margin=New-Object System.Windows.Forms.Padding(1,6,1,6)
+        $close.Margin=0
+        $close.Padding=0
+        $close.TextAlign=[System.Drawing.ContentAlignment]::MiddleCenter
+        $close.Cursor=[System.Windows.Forms.Cursors]::Hand
         $header.Controls.Add($close,3,0)
 
         $body=New-Object System.Windows.Forms.WebBrowser
@@ -7405,18 +7435,20 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         })
 
         $popup.Add_Shown({try{$bodyBindTimer.Start()}catch{}})
-        $popup.Add_FormClosed({
+        $popup.Add_Move({
             param($senderForm,$e)
             try {
-                $p=[System.Windows.Forms.Form]$senderForm
-                if($p.ClientSize.Width -ge 320 -and $p.ClientSize.Height -ge 110){
-                    $script:S.MessengerPopupX=[int]$p.Location.X
-                    $script:S.MessengerPopupY=[int]$p.Location.Y
-                    $script:S.MessengerPopupWidth=[int]$p.ClientSize.Width
-                    $script:S.MessengerPopupHeight=[int]$p.ClientSize.Height
-                    Save-Settings
-                }
-            } catch {Log ('messenger popup geometry save failed: '+$_.Exception.Message)}
+                Save-MessengerPopupGeometry ([System.Windows.Forms.Form]$senderForm) $false
+                Schedule-SettingsSave 350
+            } catch {}
+        })
+        $popup.Add_ResizeEnd({
+            param($senderForm,$e)
+            try { Save-MessengerPopupGeometry ([System.Windows.Forms.Form]$senderForm) $true } catch {}
+        })
+        $popup.Add_FormClosed({
+            param($senderForm,$e)
+            try { Save-MessengerPopupGeometry ([System.Windows.Forms.Form]$senderForm) $true } catch {}
             try{$bodyBindTimer.Stop();$bodyBindTimer.Dispose()}catch{}
             try{if($null -ne $icon.Image){$icon.Image.Dispose();$icon.Image=$null}}catch{}
             if($script:ActiveMessengerPopup -eq $senderForm){$script:ActiveMessengerPopup=$null}
