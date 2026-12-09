@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.37'
-$script:AppVersion='1.4.37'
+Trace 'START 1.4.38'
+$script:AppVersion='1.4.38'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -7386,7 +7386,13 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         }
         foreach($ctl in @($header,$icon,$titlePanel,$sender,$subject,$timeLabel)){$ctl.Add_MouseDown($dragHandler)}
 
-        $close.Add_Click({try{$popup.Close()}catch{}})
+        $close.Add_Click({
+            param($senderControl,$e)
+            try {
+                $owner=$senderControl.FindForm()
+                if($null -ne $owner -and -not $owner.IsDisposed){$owner.Close()}
+            } catch {Log ('messenger close button failed: '+$_.Exception.Message)}
+        })
         $body.Add_Navigating({
             param($senderControl,$e)
             try {
