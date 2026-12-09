@@ -144,7 +144,7 @@ if(-not $sourceText.Contains("$" + "pin.Text='기록 보존'")){throw 'History p
 if($sourceText -notmatch 'function Repair-HistoryTimestamps'){throw 'History timestamp repair function missing'}
 if($sourceText -match "host\.querySelector\('time\[datetime\],time'\)"){throw 'Unsafe content time selector still used as message timestamp'}
 if($sourceText -notmatch "\$captureClock=\[object\]\(Get-Date\)"){throw 'Live receipt-clock capture missing'}
-if($sourceText -notmatch "\(\[string\]\$msg\.at\)"){throw 'WebView observer receipt timestamp is not passed into history save'}
+if(-not $sourceText.Contains("([string]$" + "msg.at)")){throw 'WebView observer receipt timestamp is not passed into history save'}
 if($sourceText -notmatch 'history timestamp restored from filename'){throw 'Known cross-day HistoryBoard repair missing'}
 if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch 'history preference ticker pool refreshed'){throw 'Immediate ticker preference refresh contract missing'}
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
