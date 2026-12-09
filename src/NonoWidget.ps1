@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.35'
-$script:AppVersion='1.4.35'
+Trace 'START 1.4.36'
+$script:AppVersion='1.4.36'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -386,6 +386,12 @@ function Default-Settings {
         DetailPopupWidth = 520
         DetailPopupHeight = 360
         DetailCompactEnabled = $true
+        NotificationPopupMode = 'Messenger'
+        MessengerPopupX = -1
+        MessengerPopupY = -1
+        MessengerPopupWidth = 420
+        MessengerPopupHeight = 170
+        MessengerFontSize = 10
         NotificationSoundEnabled = $true
         NotificationSoundType = 'ClassicDingDong'
         SymbolCompatibilityEnabled = $false
@@ -441,7 +447,7 @@ function Load-Settings {
     if (Test-Path $SettingsPath) {
         try {
             $r = Get-Content $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryCount','HistoryRecoverySyncTickerCount','HistoryAutoDeleteEnabled','HistoryAutoDeleteValue','HistoryAutoDeleteUnit','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','HistoryBoardSplitDistance','HistoryBoardMaximized','HistoryBoardColumnWeights','HistoryBoardColumnOrder','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
+            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationPopupMode','MessengerPopupX','MessengerPopupY','MessengerPopupWidth','MessengerPopupHeight','MessengerFontSize','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryCount','HistoryRecoverySyncTickerCount','HistoryAutoDeleteEnabled','HistoryAutoDeleteValue','HistoryAutoDeleteUnit','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','HistoryBoardSplitDistance','HistoryBoardMaximized','HistoryBoardColumnWeights','HistoryBoardColumnOrder','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
                 if ($null -ne $r.$n) { $o.$n = $r.$n }
             }
         } catch { Log ("settings load failed: " + $_.Exception.Message) }
@@ -558,6 +564,11 @@ $script:HistoryRecoveryProgressCallback = $null
 $script:HistoryRecoveryConnectionMisses = 0
 $script:HistoryRecoveryBatchMisses = 0
 $script:HistoryRecoveryStartedAt = [datetime]::MinValue
+$script:HistoryRecoveryPendingTask = $null
+$script:HistoryRecoveryPendingKind = ''
+$script:HistoryRecoveryPendingStartedAt = [datetime]::MinValue
+$script:HistoryRecoveryPhase = 'Idle'
+$script:HistoryRecoveryErrorCount = 0
 $script:LastHistoryCleanupAt = [datetime]::MinValue
 $script:TickerMiniForm = $null
 $script:TickerMiniBrowser = $null
@@ -568,6 +579,7 @@ $script:LastAcceptedAt = [datetime]::MinValue
 $script:LastBriefingSavedAt = [datetime]::MinValue
 $script:LastNotificationAt = [datetime]::MinValue
 $script:LastNotificationResult = '아직 없음'
+$script:ActiveMessengerPopup = $null
 
 
 function Wait-AsyncTask($Task, [int]$TimeoutMs = 45000) {
@@ -896,6 +908,7 @@ function Exit-NonoWidget {
     try { if($null -ne $script:MainTickerRenderTimer){$script:MainTickerRenderTimer.Stop();$script:MainTickerRenderTimer.Dispose();$script:MainTickerRenderTimer=$null} } catch {}
     try { if($null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){ $script:TickerMiniForm.Hide(); $script:TickerMiniForm.Dispose() } } catch {}
     try { Close-DetailImmediate } catch {}
+    try { Close-MessengerPopup } catch {}
     try { Stop-WebViewBaselineRetry } catch {}
     try { Stop-WebViewObserverInstallTimer } catch {}
     try { Shutdown-InternalWebView } catch {}
@@ -1086,6 +1099,84 @@ function Get-HistoryRecoveryBatch([int]$Limit) {
     }
 }
 
+function Get-HistoryRecoveryScrollScript {
+    return @'
+(() => {
+  const msgs=Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
+  const first=msgs.length ? msgs[0] : document.querySelector('article');
+
+  // "이전/더 보기/Load more" 류가 있으면 먼저 눌러 본다.
+  let clicked='';
+  try{
+    const buttons=Array.from(document.querySelectorAll('button,[role="button"]'));
+    const b=buttons.find(x=>{
+      if(x.disabled || x.getAttribute('aria-disabled')==='true')return false;
+      const s=((x.innerText||x.textContent||'')+' '+(x.getAttribute('aria-label')||'')).trim();
+      return /(이전|더\s*보기|이전\s*메시지|older|load\s*more|show\s*more)/i.test(s);
+    });
+    if(b){clicked=((b.innerText||b.getAttribute('aria-label')||'').trim());b.click();}
+  }catch(e){}
+
+  const candidates=[];
+  const all=Array.from(document.querySelectorAll('main *'));
+  for(const e of all){
+    try{
+      const st=getComputedStyle(e);
+      const oy=st.overflowY;
+      if((oy==='auto'||oy==='scroll') && e.scrollHeight>e.clientHeight+180){
+        candidates.push(e);
+      }
+    }catch(err){}
+  }
+
+  if(first){
+    let p=first.parentElement;
+    while(p){
+      try{
+        if(p.scrollHeight>p.clientHeight+180 && !candidates.includes(p))candidates.push(p);
+      }catch(e){}
+      p=p.parentElement;
+    }
+  }
+
+  candidates.sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));
+
+  let changed=0;
+  let atTop=0;
+  let maxHeight=0;
+  for(const sc of candidates.slice(0,8)){
+    try{
+      const before=sc.scrollTop||0;
+      maxHeight=Math.max(maxHeight,sc.scrollHeight||0);
+      sc.scrollTop=0;
+      sc.dispatchEvent(new Event('scroll',{bubbles:true}));
+      sc.dispatchEvent(new WheelEvent('wheel',{deltaY:-1400,bubbles:true,cancelable:true}));
+      if(Math.abs((sc.scrollTop||0)-before)>2 || before>2)changed++;
+      if((sc.scrollTop||0)<=2)atTop++;
+    }catch(e){}
+  }
+
+  try{if(first)first.scrollIntoView({block:'start',behavior:'auto'});}catch(e){}
+  try{window.scrollTo(0,0);window.scrollBy(0,-1800);}catch(e){}
+  try{
+    document.documentElement.scrollTop=0;
+    if(document.body)document.body.scrollTop=0;
+  }catch(e){}
+
+  return {
+    ok:true,
+    assistantCount:msgs.length,
+    candidates:candidates.length,
+    changed:changed,
+    atTop:atTop,
+    clicked:clicked,
+    maxHeight:maxHeight
+  };
+})()
+'@
+}
+
+
 function Scroll-WebViewHistoryEarlier {
     try {
         if(-not $script:WebView2Ready -or $null -eq $script:WebView.CoreWebView2){ return $null }
@@ -1198,6 +1289,12 @@ function Stop-HistoryRecovery([string]$Reason='done') {
         }
     } catch {}
 
+    # v1.4.36: cancellation must never wait for a WebView2 ExecuteScriptAsync call.
+    $script:HistoryRecoveryPendingTask=$null
+    $script:HistoryRecoveryPendingKind=''
+    $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
+    $script:HistoryRecoveryPhase='Idle'
+
     $seen=[int]$script:HistoryRecoverySeen.Count
     $newCount=[int]$script:HistoryRecoveryNewCount
     $runTarget=[Math]::Max(1,[Math]::Min(50,[int]$script:HistoryRecoveryTarget))
@@ -1233,19 +1330,160 @@ function Stop-HistoryRecovery([string]$Reason='done') {
 }
 
 
+function Start-HistoryRecoveryAsyncRequest([string]$Kind) {
+    if(-not $script:HistoryRecoveryStarted){ return }
+    if($null -ne $script:HistoryRecoveryPendingTask){ return }
+
+    try {
+        if(-not $script:WebView2Ready -or $null -eq $script:WebView -or $null -eq $script:WebView.CoreWebView2){
+            Stop-HistoryRecovery 'webview-not-ready'
+            return
+        }
+
+        $js=if($Kind -eq 'scroll'){Get-HistoryRecoveryScrollScript}else{Get-HistoryRecoveryExtractScript $script:HistoryRecoveryTarget}
+        $script:HistoryRecoveryPendingTask=$script:WebView.CoreWebView2.ExecuteScriptAsync($js)
+        $script:HistoryRecoveryPendingKind=$Kind
+        $script:HistoryRecoveryPendingStartedAt=Get-Date
+
+        $stage=if($Kind -eq 'scroll'){'이전 기록 탐색 중'}else{'읽는 중'}
+        Set-HistoryRecoveryStatus ($stage + ' · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount)
+        try {
+            $pcb=$script:HistoryRecoveryProgressCallback
+            if($null -ne $pcb){
+                & $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget 0 $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount $stage
+            }
+        } catch {}
+    } catch {
+        Log ('history recovery async request failed kind=' + $Kind + ' ' + $_.Exception.Message)
+        $script:HistoryRecoveryPendingTask=$null
+        $script:HistoryRecoveryPendingKind=''
+        $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
+        $script:HistoryRecoveryErrorCount++
+        if($script:HistoryRecoveryErrorCount -ge 2){
+            Stop-HistoryRecovery ($Kind + '-request-error')
+        } else {
+            $script:HistoryRecoveryPhase=$Kind
+            Set-HistoryRecoveryStatus ('응답 재시도 1/2 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
+        }
+    }
+}
+
+function Process-HistoryRecoveryBatch([object]$batch) {
+    if($null -eq $batch){ return $false }
+
+    foreach($item in @($batch.items)){
+        if(-not $script:HistoryRecoveryStarted){ return $false }
+        $raw=[string]$item.text
+        if([string]::IsNullOrWhiteSpace($raw)){ continue }
+
+        $sum=@()
+        try{$sum=@($item.summary)}catch{}
+        if(-not (Test-NonoBriefingContent $raw $sum)){ continue }
+
+        $h=Get-NonoHash $raw
+        if(-not $script:HistoryRecoverySeen.ContainsKey($h)){
+            $script:HistoryRecoverySeen[$h]=$true
+            $stamp=$null;$mid='';$cid=''
+            try{$stamp=$item.timestamp}catch{}
+            try{$mid=[string]$item.messageId}catch{}
+            try{$cid=[string]$item.conversationId}catch{}
+
+            $captureStamp=[object](Get-Date)
+            if($null -ne $stamp -and -not [string]::IsNullOrWhiteSpace([string]$stamp)){$captureStamp=$stamp}
+            $savedPath=Save-HistoryEntry $raw $sum 'Startup-Recovery' ([string]$script:S.NonoUrl) $captureStamp $mid $cid ([string]$stamp)
+
+            if(-not [string]::IsNullOrWhiteSpace([string]$savedPath)){
+                try {
+                    $savedKey=[IO.Path]::GetFullPath([string]$savedPath).ToLowerInvariant()
+                    if(-not $script:HistoryRecoveryExistingPaths.ContainsKey($savedKey)){
+                        $script:HistoryRecoveryExistingPaths[$savedKey]=$true
+                        $script:HistoryRecoveryNewCount++
+                    }
+                } catch {}
+            }
+        }
+    }
+
+    $seen=$script:HistoryRecoverySeen.Count
+    $assistantCount=0; try{$assistantCount=[int]$batch.assistantCount}catch{}
+    $processedCount=0; try{$processedCount=[int]$batch.processedCount}catch{}
+    $firstText=''; try{$firstText=[string]$batch.firstText}catch{}
+
+    if($seen -eq $script:HistoryRecoveryLastCount -and
+       $assistantCount -eq $script:HistoryRecoveryLastAssistantCount -and
+       [string]::Equals($firstText,[string]$script:HistoryRecoveryLastFirstText,[System.StringComparison]::Ordinal)){
+        $script:HistoryRecoveryStableRounds++
+    } else {
+        $script:HistoryRecoveryStableRounds=0
+        $script:HistoryRecoveryLastCount=$seen
+        $script:HistoryRecoveryLastAssistantCount=$assistantCount
+        $script:HistoryRecoveryLastFirstText=$firstText
+    }
+
+    if($script:HistoryRecoveryStableRounds -gt 0 -and
+       [int]$script:HistoryRecoveryLastScrollChanged -eq 0 -and
+       [string]::IsNullOrWhiteSpace([string]$script:HistoryRecoveryLastScrollClicked)){
+        $script:HistoryRecoveryNoMoveRounds++
+    } else {
+        $script:HistoryRecoveryNoMoveRounds=0
+    }
+
+    Set-HistoryRecoveryStatus ('분석 완료 · 확인 ' + $seen + '/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount + ' · 탐색 ' + $script:HistoryRecoveryScrolls + '회')
+    Log ('history recovery progress seen=' + $seen + '/' + $script:HistoryRecoveryTarget + ' new=' + $script:HistoryRecoveryNewCount + ' assistants=' + $assistantCount + ' processed=' + $processedCount + ' stable=' + $script:HistoryRecoveryStableRounds + ' scrolls=' + $script:HistoryRecoveryScrolls)
+
+    try {
+        $pcb=$script:HistoryRecoveryProgressCallback
+        if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '분석 완료'}
+    } catch {}
+
+    if($seen -ge $script:HistoryRecoveryTarget){
+        Stop-HistoryRecovery 'target-reached'
+        return $true
+    }
+
+    $elapsed=0.0
+    try{$elapsed=((Get-Date)-$script:HistoryRecoveryStartedAt).TotalSeconds}catch{}
+    if($elapsed -ge 6 -and $script:HistoryRecoveryStableRounds -ge 2 -and $script:HistoryRecoveryNoMoveRounds -ge 2){
+        Stop-HistoryRecovery 'confirmed-history-end'
+        return $true
+    }
+
+    if($script:HistoryRecoveryScrolls -ge 40){
+        Stop-HistoryRecovery 'recovery-timeout'
+        return $true
+    }
+
+    $script:HistoryRecoveryScrolls++
+    $script:HistoryRecoveryPhase='scroll'
+    return $false
+}
+
+function Process-HistoryRecoveryScroll([object]$scrollInfo) {
+    if($null -ne $scrollInfo){
+        try{$script:HistoryRecoveryLastScrollChanged=[int]$scrollInfo.changed}catch{$script:HistoryRecoveryLastScrollChanged=0}
+        try{$script:HistoryRecoveryLastScrollClicked=[string]$scrollInfo.clicked}catch{$script:HistoryRecoveryLastScrollClicked=''}
+        Log ('history recovery scroll candidates=' + $scrollInfo.candidates + ' changed=' + $scrollInfo.changed + ' clicked=' + [string]$scrollInfo.clicked + ' assistantsBefore=' + $scrollInfo.assistantCount)
+    } else {
+        $script:HistoryRecoveryLastScrollChanged=0
+        $script:HistoryRecoveryLastScrollClicked=''
+    }
+    $script:HistoryRecoveryErrorCount=0
+    $script:HistoryRecoveryPhase='batch'
+}
+
 function Start-HistoryRecovery {
     if($script:HistoryRecoveryStarted){ return }
     $script:HistoryRecoveryStarted=$true
-
     $script:HistoryRecoveryTarget=Get-HistoryRecoveryTargetCount
     $script:HistoryRecoverySeen=@{}
     $script:HistoryRecoveryExistingPaths=@{}
     $script:HistoryRecoveryNewCount=0
-    try{
+
+    try {
         foreach($f in @(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue)){
             try{$script:HistoryRecoveryExistingPaths[[IO.Path]::GetFullPath($f.FullName).ToLowerInvariant()]=$true}catch{}
         }
-    }catch{}
+    } catch {}
 
     $script:HistoryRecoveryStableRounds=0
     $script:HistoryRecoveryLastCount=-1
@@ -1258,166 +1496,103 @@ function Start-HistoryRecovery {
     $script:HistoryRecoveryConnectionMisses=0
     $script:HistoryRecoveryBatchMisses=0
     $script:HistoryRecoveryStartedAt=Get-Date
-    Set-HistoryRecoveryStatus ("확인 0/" + $script:HistoryRecoveryTarget + " · 신규 0")
+    $script:HistoryRecoveryPendingTask=$null
+    $script:HistoryRecoveryPendingKind=''
+    $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
+    $script:HistoryRecoveryPhase='batch'
+    $script:HistoryRecoveryErrorCount=0
 
-    try{
+    Set-HistoryRecoveryStatus ('준비 중 · 확인 0/' + $script:HistoryRecoveryTarget + ' · 신규 0')
+
+    try {
         if($script:WebView2Ready -and $null -ne $script:WebView.CoreWebView2){
             [void]$script:WebView.CoreWebView2.ExecuteScriptAsync("try{if(window.__NONO_WV2_OBSERVER_V033__){window.__NONO_WV2_OBSERVER_V033__.disconnect();}}catch(e){}")
             Log 'history recovery paused live observer'
         }
-    }catch{}
+    } catch {}
 
     $timer=New-Object System.Windows.Forms.Timer
-    $timer.Interval=2100
+    $timer.Interval=250
     $script:HistoryRecoveryTimer=$timer
 
     $timer.Add_Tick({
         try {
+            if(-not $script:HistoryRecoveryStarted){ return }
+
             $elapsed=0.0
-            try{if($script:HistoryRecoveryStartedAt -ne [datetime]::MinValue){$elapsed=((Get-Date)-$script:HistoryRecoveryStartedAt).TotalSeconds}}catch{}
-            $maxSeconds=[Math]::Max(45,[Math]::Min(180,(30+([int]$script:HistoryRecoveryTarget*3))))
-            if($elapsed -ge $maxSeconds){
-                Stop-HistoryRecovery 'time-limit'
-                return
-            }
+            try{$elapsed=((Get-Date)-$script:HistoryRecoveryStartedAt).TotalSeconds}catch{}
+            $maxSeconds=[Math]::Max(35,[Math]::Min(120,(20+([int]$script:HistoryRecoveryTarget*4))))
+            if($elapsed -ge $maxSeconds){Stop-HistoryRecovery 'time-limit';return}
 
             if(-not $script:WebView2Connected){
                 $script:HistoryRecoveryConnectionMisses++
-                Set-HistoryRecoveryStatus ("연결 재확인 " + $script:HistoryRecoveryConnectionMisses + "/3")
-                if($script:HistoryRecoveryConnectionMisses -ge 3){Stop-HistoryRecovery 'connection-lost'}
+                if(($script:HistoryRecoveryConnectionMisses % 4) -eq 0){
+                    Set-HistoryRecoveryStatus ('연결 재확인 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
+                }
+                if($script:HistoryRecoveryConnectionMisses -ge 12){Stop-HistoryRecovery 'connection-lost'}
                 return
             }
             $script:HistoryRecoveryConnectionMisses=0
 
-            Set-HistoryRecoveryStatus ("읽는 중 · 확인 " + $script:HistoryRecoverySeen.Count + "/" + $script:HistoryRecoveryTarget + " · 신규 " + $script:HistoryRecoveryNewCount)
-            try{
-                $pcb=$script:HistoryRecoveryProgressCallback
-                if($null -ne $pcb){& $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget 0 $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '읽는 중'}
-            }catch{}
+            if($null -ne $script:HistoryRecoveryPendingTask){
+                $task=$script:HistoryRecoveryPendingTask
+                $kind=[string]$script:HistoryRecoveryPendingKind
 
-            $batch=Get-HistoryRecoveryBatch $script:HistoryRecoveryTarget
-            if(-not $script:HistoryRecoveryStarted){return}
+                if($task.IsCompleted){
+                    $script:HistoryRecoveryPendingTask=$null
+                    $script:HistoryRecoveryPendingKind=''
+                    $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
+                    try {
+                        if($task.IsFaulted){throw $task.Exception.GetBaseException()}
+                        if($task.IsCanceled){throw '비동기 작업 취소'}
+                        $json=$task.GetAwaiter().GetResult()
+                        if([string]::IsNullOrWhiteSpace([string]$json)){throw '빈 응답'}
+                        $obj=$json | ConvertFrom-Json
+                        $script:HistoryRecoveryErrorCount=0
+                        if($kind -eq 'scroll'){Process-HistoryRecoveryScroll $obj}
+                        else{[void](Process-HistoryRecoveryBatch $obj)}
+                    } catch {
+                        Log ('history recovery async result failed kind=' + $kind + ' ' + $_.Exception.Message)
+                        $script:HistoryRecoveryErrorCount++
+                        if($script:HistoryRecoveryErrorCount -ge 2){
+                            Stop-HistoryRecovery ($kind + '-unavailable')
+                        } else {
+                            $script:HistoryRecoveryPhase=$kind
+                            Set-HistoryRecoveryStatus ('응답 재시도 1/2 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
+                        }
+                    }
+                    return
+                }
 
-            if($null -eq $batch){
-                $script:HistoryRecoveryBatchMisses++
-                $retryStage=("응답 재시도 " + $script:HistoryRecoveryBatchMisses + "/2")
-                Set-HistoryRecoveryStatus ($retryStage + " · 확인 " + $script:HistoryRecoverySeen.Count + "/" + $script:HistoryRecoveryTarget)
-                try{
-                    $pcb=$script:HistoryRecoveryProgressCallback
-                    if($null -ne $pcb){& $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget 0 $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount $retryStage}
-                }catch{}
-                if($script:HistoryRecoveryBatchMisses -ge 2){Stop-HistoryRecovery 'batch-unavailable'}
-                return
-            }
-            $script:HistoryRecoveryBatchMisses=0
-
-            $items=@($batch.items)
-            foreach($item in $items){
-                $raw=[string]$item.text
-                if([string]::IsNullOrWhiteSpace($raw)){ continue }
-                $sum=@()
-                try{$sum=@($item.summary)}catch{}
-                if(-not (Test-NonoBriefingContent $raw $sum)){ continue }
-                $h=Get-NonoHash $raw
-
-                if(-not $script:HistoryRecoverySeen.ContainsKey($h)){
-                    $script:HistoryRecoverySeen[$h]=$true
-                    $stamp=$null;$mid='';$cid=''
-                    try{$stamp=$item.timestamp}catch{}
-                    try{$mid=[string]$item.messageId}catch{}
-                    try{$cid=[string]$item.conversationId}catch{}
-
-                    $captureStamp=[object](Get-Date)
-                    if($null -ne $stamp -and -not [string]::IsNullOrWhiteSpace([string]$stamp)){$captureStamp=$stamp}
-                    $savedPath=Save-HistoryEntry $raw $sum 'Startup-Recovery' ([string]$script:S.NonoUrl) $captureStamp $mid $cid ([string]$stamp)
-                    if(-not [string]::IsNullOrWhiteSpace([string]$savedPath)){
-                        try{
-                            $savedKey=[IO.Path]::GetFullPath([string]$savedPath).ToLowerInvariant()
-                            if(-not $script:HistoryRecoveryExistingPaths.ContainsKey($savedKey)){
-                                $script:HistoryRecoveryExistingPaths[$savedKey]=$true
-                                $script:HistoryRecoveryNewCount++
-                            }
-                        }catch{}
+                $pendingSeconds=0.0
+                try{$pendingSeconds=((Get-Date)-$script:HistoryRecoveryPendingStartedAt).TotalSeconds}catch{}
+                if($pendingSeconds -ge 8){
+                    Log ('history recovery async timeout kind=' + $kind)
+                    $script:HistoryRecoveryPendingTask=$null
+                    $script:HistoryRecoveryPendingKind=''
+                    $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
+                    $script:HistoryRecoveryErrorCount++
+                    if($script:HistoryRecoveryErrorCount -ge 2){
+                        Stop-HistoryRecovery ($kind + '-timeout')
+                    } else {
+                        $script:HistoryRecoveryPhase=$kind
+                        Set-HistoryRecoveryStatus ('시간초과 재시도 1/2 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
                     }
                 }
-            }
-
-            $seen=$script:HistoryRecoverySeen.Count
-            $assistantCount=0
-            try{$assistantCount=[int]$batch.assistantCount}catch{}
-            $processedCount=0
-            try{$processedCount=[int]$batch.processedCount}catch{}
-            $firstText=''
-            try{$firstText=[string]$batch.firstText}catch{}
-
-            if($seen -eq $script:HistoryRecoveryLastCount -and
-               $assistantCount -eq $script:HistoryRecoveryLastAssistantCount -and
-               [string]::Equals($firstText,[string]$script:HistoryRecoveryLastFirstText,[System.StringComparison]::Ordinal)){
-                $script:HistoryRecoveryStableRounds++
-            } else {
-                $script:HistoryRecoveryStableRounds=0
-                $script:HistoryRecoveryLastCount=$seen
-                $script:HistoryRecoveryLastAssistantCount=$assistantCount
-                $script:HistoryRecoveryLastFirstText=$firstText
-            }
-
-            if($script:HistoryRecoveryStableRounds -gt 0 -and
-               [int]$script:HistoryRecoveryLastScrollChanged -eq 0 -and
-               [string]::IsNullOrWhiteSpace([string]$script:HistoryRecoveryLastScrollClicked)){
-                $script:HistoryRecoveryNoMoveRounds++
-            }else{
-                $script:HistoryRecoveryNoMoveRounds=0
-            }
-
-            Set-HistoryRecoveryStatus ("분석 완료 · 확인 " + $seen + "/" + $script:HistoryRecoveryTarget + " · 신규 " + $script:HistoryRecoveryNewCount + " · 탐색 " + $script:HistoryRecoveryScrolls + "회")
-            Log ("history recovery progress seen=" + $seen + "/" + $script:HistoryRecoveryTarget + " new=" + $script:HistoryRecoveryNewCount + " assistants=" + $assistantCount + " processed=" + $processedCount + " stable=" + $script:HistoryRecoveryStableRounds + " scrolls=" + $script:HistoryRecoveryScrolls)
-
-            try{
-                $pcb=$script:HistoryRecoveryProgressCallback
-                if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '분석 완료'}
-            }catch{Log ('history recovery progress callback failed: '+$_.Exception.Message)}
-
-            if($seen -ge $script:HistoryRecoveryTarget){
-                Stop-HistoryRecovery 'target-reached'
                 return
             }
 
-            # First observation is the baseline. Two more unchanged/no-move
-            # observations after six seconds are enough to finish an already
-            # complete history in roughly 6~8 seconds.
-            if($elapsed -ge 6 -and $script:HistoryRecoveryStableRounds -ge 2 -and $script:HistoryRecoveryNoMoveRounds -ge 2){
-                Stop-HistoryRecovery 'confirmed-history-end'
-                return
-            }
-
-            if($script:HistoryRecoveryScrolls -ge 80){
-                Stop-HistoryRecovery 'recovery-timeout'
-                return
-            }
-
-            $script:HistoryRecoveryScrolls++
-            $scrollStage=("이전 기록 탐색 " + $script:HistoryRecoveryScrolls + "회")
-            Set-HistoryRecoveryStatus ($scrollStage + " · 확인 " + $seen + "/" + $script:HistoryRecoveryTarget + " · 신규 " + $script:HistoryRecoveryNewCount)
-            try{
-                $pcb=$script:HistoryRecoveryProgressCallback
-                if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount $scrollStage}
-            }catch{}
-            $scrollInfo=Scroll-WebViewHistoryEarlier
-            if(-not $script:HistoryRecoveryStarted){return}
-            if($null -ne $scrollInfo){
-                try{$script:HistoryRecoveryLastScrollChanged=[int]$scrollInfo.changed}catch{$script:HistoryRecoveryLastScrollChanged=0}
-                try{$script:HistoryRecoveryLastScrollClicked=[string]$scrollInfo.clicked}catch{$script:HistoryRecoveryLastScrollClicked=''}
-                Log ("history recovery scroll candidates=" + $scrollInfo.candidates + " changed=" + $scrollInfo.changed + " clicked=" + [string]$scrollInfo.clicked + " assistantsBefore=" + $scrollInfo.assistantCount)
-            }
+            if($script:HistoryRecoveryPhase -eq 'scroll'){Start-HistoryRecoveryAsyncRequest 'scroll'}
+            else{$script:HistoryRecoveryPhase='batch';Start-HistoryRecoveryAsyncRequest 'batch'}
         } catch {
-            Log ("history recovery tick failed: " + $_.Exception.Message)
+            Log ('history recovery tick failed: ' + $_.Exception.Message)
+            Stop-HistoryRecovery 'tick-error'
         }
     })
 
-    Log ("history recovery started target=" + $script:HistoryRecoveryTarget)
+    Log ('history recovery started target=' + $script:HistoryRecoveryTarget + ' async=1')
     $timer.Start()
 }
-
 
 function Get-WebViewExtractScript {
     return @'
@@ -5111,7 +5286,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
                         & $loadRows
                         if($reason -eq 'user-cancel'){$recover.Text=('취소 · 신규 '+$newCount+'개')}
                         elseif($reason -eq 'target-reached' -or $reason -eq 'confirmed-history-end'){$recover.Text=('완료 · 추가 '+$newCount+'개')}
-                        else{$recover.Text='복구 종료'}
+                        else{$recover.Text='복구 종료';$count.Text=('복구 종료 · '+$reason+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount)}
                         $historyRecoveryResultTimer.Stop()
                         $historyRecoveryResultTimer.Start()
                     }
@@ -6213,6 +6388,7 @@ function Invoke-NonoUpdateCheck([bool]$Silent=$false){
         try { if($null -ne $script:TickerMiniShellRefreshTimer){ $script:TickerMiniShellRefreshTimer.Stop() } } catch {}
         try { if($null -ne $script:MainTickerRenderTimer){ $script:MainTickerRenderTimer.Stop() } } catch {}
         try { Close-DetailImmediate } catch {}
+    try { Close-MessengerPopup } catch {}
         try { Stop-WebViewBaselineRetry } catch {}
         try { Stop-WebViewObserverInstallTimer } catch {}
         try { Shutdown-InternalWebView } catch {}
@@ -7047,6 +7223,209 @@ function Show-DetailedPopup([string]$Title,[string]$Raw) {
     }
 }
 
+function Close-MessengerPopup {
+    try {
+        if($null -ne $script:ActiveMessengerPopup -and -not $script:ActiveMessengerPopup.IsDisposed){
+            $script:ActiveMessengerPopup.Close()
+        }
+    } catch {}
+}
+
+function Show-MessengerPopup([string]$Title,[string]$Raw) {
+    try {
+        Close-MessengerPopup
+        $script:ActiveMessengerPopup=$null
+
+        $popupWidth=[int][Math]::Max(320,[Math]::Min(900,[int]$script:S.MessengerPopupWidth))
+        $popupHeight=[int][Math]::Max(110,[Math]::Min(600,[int]$script:S.MessengerPopupHeight))
+        $popup=New-Object NonoResponsiveForm
+        $script:ActiveMessengerPopup=$popup
+        $popup.Text=''
+        $popup.FormBorderStyle=[System.Windows.Forms.FormBorderStyle]::None
+        $popup.ShowInTaskbar=$false
+        $popup.TopMost=$true
+        $popup.StartPosition=[System.Windows.Forms.FormStartPosition]::Manual
+        $popup.MinimumSize=New-Object System.Drawing.Size(320,110)
+        $popup.MaximumSize=New-Object System.Drawing.Size(900,600)
+        $popup.ResizeBorder=8
+        $popup.ClientSize=New-Object System.Drawing.Size($popupWidth,$popupHeight)
+        $popup.BackColor=[System.Drawing.Color]::FromArgb(210,214,220)
+        $popup.Padding=New-Object System.Windows.Forms.Padding(1)
+
+        $wa=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $px=[int]$script:S.MessengerPopupX
+        $py=[int]$script:S.MessengerPopupY
+        $hasSavedPosition=(-not ($px -eq -1 -and $py -eq -1))
+        $positionVisible=$false
+        if($hasSavedPosition){
+            foreach($screen in [System.Windows.Forms.Screen]::AllScreens){
+                $probe=New-Object System.Drawing.Rectangle($px,$py,[Math]::Min($popupWidth,160),[Math]::Min($popupHeight,80))
+                if($screen.WorkingArea.IntersectsWith($probe)){$positionVisible=$true;break}
+            }
+        }
+        if(-not $positionVisible){$px=$wa.Left+24;$py=$wa.Top+24}
+        $popup.Location=New-Object System.Drawing.Point($px,$py)
+
+        $root=New-Object System.Windows.Forms.TableLayoutPanel
+        $root.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $root.Margin=0
+        $root.Padding=New-Object System.Windows.Forms.Padding(10,8,8,8)
+        $root.BackColor=[System.Drawing.Color]::White
+        $root.RowCount=2
+        $root.ColumnCount=1
+        [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,48)))
+        [void]$root.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
+        $popup.Controls.Add($root)
+
+        $header=New-Object System.Windows.Forms.TableLayoutPanel
+        $header.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $header.Margin=0
+        $header.BackColor=[System.Drawing.Color]::White
+        $header.RowCount=1
+        $header.ColumnCount=4
+        [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,48)))
+        [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
+        [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,58)))
+        [void]$header.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,34)))
+        $root.Controls.Add($header,0,0)
+
+        $icon=New-Object System.Windows.Forms.PictureBox
+        $icon.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $icon.Margin=New-Object System.Windows.Forms.Padding(0,2,8,2)
+        $icon.SizeMode=[System.Windows.Forms.PictureBoxSizeMode]::Zoom
+        $pngPath=Join-Path $PSScriptRoot 'nono.png'
+        if(Test-Path $pngPath){try{$icon.Image=[System.Drawing.Image]::FromFile($pngPath)}catch{}}
+        $header.Controls.Add($icon,0,0)
+
+        $titlePanel=New-Object System.Windows.Forms.TableLayoutPanel
+        $titlePanel.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $titlePanel.Margin=0
+        $titlePanel.BackColor=[System.Drawing.Color]::White
+        $titlePanel.RowCount=2
+        $titlePanel.ColumnCount=1
+        [void]$titlePanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,22)))
+        [void]$titlePanel.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
+        $header.Controls.Add($titlePanel,1,0)
+
+        # Font family always follows the main status board. Only note size is separate.
+        $fontName=[string]$script:S.FontName
+        if([string]::IsNullOrWhiteSpace($fontName)){$fontName='Malgun Gothic'}
+        $fontSize=[single][Math]::Max(8,[Math]::Min(24,[double]$script:S.MessengerFontSize))
+
+        $sender=New-Object System.Windows.Forms.Label
+        $sender.Text='노노 쪽지'
+        $sender.Font=Safe-Font $fontName ([single][Math]::Max(8,($fontSize-1))) ([System.Drawing.FontStyle]::Bold)
+        $sender.ForeColor=[System.Drawing.Color]::FromArgb(35,39,48)
+        $sender.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $sender.TextAlign=[System.Drawing.ContentAlignment]::BottomLeft
+        $titlePanel.Controls.Add($sender,0,0)
+
+        $subject=New-Object System.Windows.Forms.Label
+        $subject.Text=$Title
+        $subject.Font=Safe-Font $fontName ([single][Math]::Max(8,($fontSize-2)))
+        $subject.ForeColor=[System.Drawing.Color]::FromArgb(105,110,120)
+        $subject.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $subject.AutoEllipsis=$true
+        $subject.TextAlign=[System.Drawing.ContentAlignment]::TopLeft
+        $titlePanel.Controls.Add($subject,0,1)
+
+        $timeLabel=New-Object System.Windows.Forms.Label
+        $timeLabel.Text=(Get-Date -Format 'HH:mm')
+        $timeLabel.Font=Safe-Font $fontName ([single][Math]::Max(8,($fontSize-2)))
+        $timeLabel.ForeColor=[System.Drawing.Color]::FromArgb(120,125,135)
+        $timeLabel.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $timeLabel.TextAlign=[System.Drawing.ContentAlignment]::MiddleRight
+        $header.Controls.Add($timeLabel,2,0)
+
+        $close=New-Object System.Windows.Forms.Button
+        $close.Text='×'
+        $close.Font=Safe-Font 'Segoe UI' 12
+        $close.FlatStyle=[System.Windows.Forms.FlatStyle]::Flat
+        $close.FlatAppearance.BorderSize=0
+        $close.BackColor=[System.Drawing.Color]::White
+        $close.ForeColor=[System.Drawing.Color]::FromArgb(100,105,115)
+        $close.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $close.Margin=New-Object System.Windows.Forms.Padding(1,4,1,8)
+        $header.Controls.Add($close,3,0)
+
+        $body=New-Object System.Windows.Forms.WebBrowser
+        $body.Dock=[System.Windows.Forms.DockStyle]::Fill
+        $body.Margin=New-Object System.Windows.Forms.Padding(2,2,2,0)
+        $body.ScriptErrorsSuppressed=$true
+        $body.IsWebBrowserContextMenuEnabled=$true
+        $body.WebBrowserShortcutsEnabled=$true
+        $body.AllowWebBrowserDrop=$false
+        $body.Visible=$true
+        $root.Controls.Add($body,0,1)
+
+        # Full answer is always present. Small cards simply show less of the scrollable body.
+        $displayText=Get-DetailDisplayText $Raw
+        $bodyHtml=Build-MainSummaryHtml $displayText $fontName $fontSize '#FFFFFF' '#252830' @() $false
+        $body.DocumentText=$bodyHtml
+
+        $bodyBindState=[pscustomobject]@{Html=$bodyHtml;Attempts=0}
+        $bodyBindTimer=New-Object System.Windows.Forms.Timer
+        $bodyBindTimer.Interval=160
+        $bodyBindTick={
+            try {
+                if($popup.IsDisposed -or $body.IsDisposed){$bodyBindTimer.Stop();return}
+                $hasText=$false
+                try{$hasText=($null -ne $body.Document -and $null -ne $body.Document.Body -and -not [string]::IsNullOrWhiteSpace([string]$body.Document.Body.InnerText))}catch{}
+                if($hasText){$bodyBindTimer.Stop();return}
+                $bodyBindState.Attempts=[int]$bodyBindState.Attempts+1
+                if([int]$bodyBindState.Attempts -le 4){$body.DocumentText=[string]$bodyBindState.Html}else{$bodyBindTimer.Stop()}
+            } catch {try{$bodyBindTimer.Stop()}catch{}}
+        }.GetNewClosure()
+        $bodyBindTimer.Add_Tick($bodyBindTick)
+
+        $dragHandler={
+            param($senderControl,$e)
+            if($e.Button -eq [System.Windows.Forms.MouseButtons]::Left){
+                try{$owner=$senderControl.FindForm();if($null -ne $owner){[NonoNative]::BeginMove($owner)}}catch{}
+            }
+        }
+        foreach($ctl in @($header,$icon,$titlePanel,$sender,$subject,$timeLabel)){$ctl.Add_MouseDown($dragHandler)}
+
+        $close.Add_Click({try{$popup.Close()}catch{}})
+        $body.Add_Navigating({
+            param($senderControl,$e)
+            try {
+                if($null -eq $e.Url){return}
+                $u=[string]$e.Url.AbsoluteUri
+                if([string]::IsNullOrWhiteSpace($u) -or $u -match '^about:blank'){return}
+                $e.Cancel=$true
+                Start-Process $u
+            } catch {}
+        })
+
+        $popup.Add_Shown({try{$bodyBindTimer.Start()}catch{}})
+        $popup.Add_FormClosed({
+            param($senderForm,$e)
+            try {
+                $p=[System.Windows.Forms.Form]$senderForm
+                if($p.ClientSize.Width -ge 320 -and $p.ClientSize.Height -ge 110){
+                    $script:S.MessengerPopupX=[int]$p.Location.X
+                    $script:S.MessengerPopupY=[int]$p.Location.Y
+                    $script:S.MessengerPopupWidth=[int]$p.ClientSize.Width
+                    $script:S.MessengerPopupHeight=[int]$p.ClientSize.Height
+                    Save-Settings
+                }
+            } catch {Log ('messenger popup geometry save failed: '+$_.Exception.Message)}
+            try{$bodyBindTimer.Stop();$bodyBindTimer.Dispose()}catch{}
+            try{if($null -ne $icon.Image){$icon.Image.Dispose();$icon.Image=$null}}catch{}
+            if($script:ActiveMessengerPopup -eq $senderForm){$script:ActiveMessengerPopup=$null}
+        }.GetNewClosure())
+
+        $popup.Show()
+        Log ('messenger popup shown x=' + $popup.Location.X + ' y=' + $popup.Location.Y + ' w=' + $popup.ClientSize.Width + ' h=' + $popup.ClientSize.Height)
+        return $true
+    } catch {
+        Log ('messenger popup failed: '+$_.Exception.ToString())
+        return $false
+    }
+}
+
+
 function Show-CustomFallbackToast([string]$Title,[string]$Body) {
     try {
         $popup = New-Object System.Windows.Forms.Form
@@ -7210,14 +7589,20 @@ function Show-NewAnswerNotification([string]$Raw) {
     if([bool]$script:S.DetailPopupEnabled){
         Play-NotificationSound
         $attempted=1
-        if(Show-DetailedPopup $title $Raw){$succeeded=1}
+        if([string]$script:S.NotificationPopupMode -eq 'Detailed'){
+            if(Show-DetailedPopup $title $Raw){$succeeded=1}
+        }else{
+            if(Show-MessengerPopup $title $Raw){$succeeded=1}
+        }
         if($succeeded -eq 0){
             $parts=Split-ToastPreview $Raw
             $fallbackBody=$parts.Part1
             if(-not [string]::IsNullOrWhiteSpace($parts.Part2)){$fallbackBody += [Environment]::NewLine + $parts.Part2}
             Show-CustomFallbackToast $title $fallbackBody
             $script:LastNotificationResult='대체 알림 사용'
-        }else{$script:LastNotificationResult='정상 1/1'}
+        }else{
+            $script:LastNotificationResult=if([string]$script:S.NotificationPopupMode -eq 'Detailed'){'상세창 1/1'}else{'쪽지 1/1'}
+        }
     }else{$script:LastNotificationResult='시각 알림 비활성'}
     $script:LastNotificationAt=Get-Date
 }
@@ -7806,6 +8191,8 @@ function Show-Settings {
     $oldDetailAutoCloseSeconds=[int]$script:S.DetailAutoCloseSeconds
     $oldDetailCloseEffect=[string]$script:S.DetailCloseEffect
     $oldDetailCompactEnabled=[bool]$script:S.DetailCompactEnabled
+    $oldNotificationPopupMode=[string]$script:S.NotificationPopupMode
+    $oldMessengerFontSize=[double]$script:S.MessengerFontSize
     $oldSymbolCompatibilityEnabled=[bool]$script:S.SymbolCompatibilityEnabled
     $oldNotificationSoundEnabled=[bool]$script:S.NotificationSoundEnabled
     $oldNotificationSoundType=[string]$script:S.NotificationSoundType
@@ -7872,7 +8259,7 @@ function Show-Settings {
     $table.RowCount=16
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,165)))
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
-    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,90,100,132,200,160)){
+    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,160,100,132,200,160)){
         [void]$table.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,$rh)))
     }
     $settingsScroll.Controls.Add($table)
@@ -7999,7 +8386,7 @@ function Show-Settings {
     $TopCheck.Dock=[System.Windows.Forms.DockStyle]::Fill
     $table.Controls.Add($TopCheck,1,4)
 
-    Add-Label '알림창 폰트' 5
+    Add-Label '기존 상세창 폰트' 5
     $DetailFontBox=New-Object System.Windows.Forms.ComboBox
     $DetailFontBox.DropDownStyle=[System.Windows.Forms.ComboBoxStyle]::DropDownList
     $DetailFontBox.Dock=[System.Windows.Forms.DockStyle]::Fill
@@ -8011,13 +8398,13 @@ function Show-Settings {
     $DetailFontBox.SelectedIndex=$dfsel
     $table.Controls.Add($DetailFontBox,1,5)
 
-    Add-Label '알림창 글자 크기' 6
+    Add-Label '기존 상세창 글자 크기' 6
     $DetailFontSize=New-Object System.Windows.Forms.NumericUpDown
     $DetailFontSize.Minimum=8; $DetailFontSize.Maximum=24; $DetailFontSize.DecimalPlaces=1; $DetailFontSize.Increment=[decimal]0.5
     $DetailFontSize.Value=[decimal][Math]::Max(8,[Math]::Min(24,[double]$script:S.DetailFontSize))
     $table.Controls.Add($DetailFontSize,1,6)
 
-    Add-Label '알림창 크기' 7
+    Add-Label '기존 상세창 크기' 7
     $SizePanel=New-Object System.Windows.Forms.FlowLayoutPanel
     $SizePanel.Dock=[System.Windows.Forms.DockStyle]::Fill
     $SizePanel.WrapContents=$false
@@ -8120,13 +8507,60 @@ function Show-Settings {
     $NotifyPanel.Dock=[System.Windows.Forms.DockStyle]::Fill
     $NotifyPanel.FlowDirection=[System.Windows.Forms.FlowDirection]::TopDown
     $NotifyPanel.WrapContents=$false
+
     $DetailCheck=New-Object System.Windows.Forms.CheckBox
-    $DetailCheck.Text='긴 상세 알림창 표시'; $DetailCheck.Checked=[bool]$script:S.DetailPopupEnabled; $DetailCheck.AutoSize=$true
+    $DetailCheck.Text='알림 팝업 표시'
+    $DetailCheck.Checked=[bool]$script:S.DetailPopupEnabled
+    $DetailCheck.AutoSize=$true
+    $DetailCheck.Margin=New-Object System.Windows.Forms.Padding(0,0,0,5)
+
+    $PopupModePanel=New-Object System.Windows.Forms.FlowLayoutPanel
+    $PopupModePanel.AutoSize=$true
+    $PopupModePanel.WrapContents=$false
+    $PopupModeLabel=New-Object System.Windows.Forms.Label
+    $PopupModeLabel.Text='형식'
+    $PopupModeLabel.AutoSize=$true
+    $PopupModeLabel.Padding=New-Object System.Windows.Forms.Padding(0,6,7,0)
+    $PopupModeBox=New-Object System.Windows.Forms.ComboBox
+    $PopupModeBox.DropDownStyle=[System.Windows.Forms.ComboBoxStyle]::DropDownList
+    $PopupModeBox.Width=220
+    [void]$PopupModeBox.Items.Add('쪽지 카드 · 위치/크기 기억')
+    [void]$PopupModeBox.Items.Add('기존 상세 알림창')
+    $PopupModeBox.SelectedIndex=if([string]$script:S.NotificationPopupMode -eq 'Detailed'){1}else{0}
+    $PopupModePanel.Controls.Add($PopupModeLabel)
+    $PopupModePanel.Controls.Add($PopupModeBox)
+
+    $MessengerFontPanel=New-Object System.Windows.Forms.FlowLayoutPanel
+    $MessengerFontPanel.AutoSize=$true
+    $MessengerFontPanel.WrapContents=$false
+    $MessengerFontLabel=New-Object System.Windows.Forms.Label
+    $MessengerFontLabel.Text='쪽지 글자 크기'
+    $MessengerFontLabel.AutoSize=$true
+    $MessengerFontLabel.Padding=New-Object System.Windows.Forms.Padding(0,6,7,0)
+    $MessengerFontSize=New-Object System.Windows.Forms.NumericUpDown
+    $MessengerFontSize.Minimum=8
+    $MessengerFontSize.Maximum=24
+    $MessengerFontSize.DecimalPlaces=1
+    $MessengerFontSize.Increment=[decimal]0.5
+    $MessengerFontSize.Value=[decimal][Math]::Max(8,[Math]::Min(24,[double]$script:S.MessengerFontSize))
+    $MessengerFontSize.Width=72
+    $MessengerFontHint=New-Object System.Windows.Forms.Label
+    $MessengerFontHint.Text='pt · 폰트 종류는 메인 글꼴과 동일'
+    $MessengerFontHint.AutoSize=$true
+    $MessengerFontHint.Padding=New-Object System.Windows.Forms.Padding(6,6,0,0)
+    $MessengerFontPanel.Controls.Add($MessengerFontLabel)
+    $MessengerFontPanel.Controls.Add($MessengerFontSize)
+    $MessengerFontPanel.Controls.Add($MessengerFontHint)
+
     $NotifyModeHint=New-Object System.Windows.Forms.Label
-    $NotifyModeHint.Text='※ 실제 새 답변 알림은 메인 상태판이 트레이로 숨겨진 동안 표시됩니다. 플로팅/도킹 전광판은 알림을 막지 않습니다.'
+    $NotifyModeHint.Text='※ 쪽지형은 자동 종료하지 않으며, X로 닫을 때 마지막 위치와 크기를 저장합니다. 첫 위치는 화면 좌상단입니다.'
     $NotifyModeHint.AutoSize=$true
     $NotifyModeHint.ForeColor=[System.Drawing.Color]::DimGray
-    $NotifyPanel.Controls.Add($DetailCheck); $NotifyPanel.Controls.Add($NotifyModeHint)
+
+    $NotifyPanel.Controls.Add($DetailCheck)
+    $NotifyPanel.Controls.Add($PopupModePanel)
+    $NotifyPanel.Controls.Add($MessengerFontPanel)
+    $NotifyPanel.Controls.Add($NotifyModeHint)
     $table.Controls.Add($NotifyPanel,1,11)
 
     Add-Label '알림 조건' 12
@@ -8623,6 +9057,8 @@ function Show-Settings {
         $script:S.DetailAutoCloseSeconds=[int]$AutoSeconds.Value
         $script:S.DetailCloseEffect=if($EffectBox.SelectedIndex -eq 1){'Instant'}else{'Fade'}
         $script:S.DetailCompactEnabled=[bool]$CompactCheck.Checked
+        $script:S.NotificationPopupMode=if($PopupModeBox.SelectedIndex -eq 1){'Detailed'}else{'Messenger'}
+        $script:S.MessengerFontSize=[double]$MessengerFontSize.Value
         $script:S.SymbolCompatibilityEnabled=(-not [bool]$OriginalEmojiCheck.Checked)
         $script:S.NotificationSoundEnabled=[bool]$SoundCheck.Checked
         $script:S.NotificationSoundType=$soundPairs[$SoundBox.SelectedIndex].K
@@ -8643,7 +9079,11 @@ function Show-Settings {
 "@
         $script:PreviewWidthControl=$PopupWidth
         $script:PreviewHeightControl=$PopupHeight
-        Show-DetailedPopup '샘플 알림' $sample | Out-Null
+        if([string]$script:S.NotificationPopupMode -eq 'Detailed'){
+            Show-DetailedPopup '샘플 알림' $sample | Out-Null
+        }else{
+            Show-MessengerPopup '샘플 쪽지' $sample | Out-Null
+        }
     })
 
     $Cancel.Add_Click({
@@ -8655,6 +9095,8 @@ function Show-Settings {
         $script:S.DetailAutoCloseSeconds=$oldDetailAutoCloseSeconds
         $script:S.DetailCloseEffect=$oldDetailCloseEffect
         $script:S.DetailCompactEnabled=$oldDetailCompactEnabled
+        $script:S.NotificationPopupMode=$oldNotificationPopupMode
+        $script:S.MessengerFontSize=$oldMessengerFontSize
         $script:S.SymbolCompatibilityEnabled=$oldSymbolCompatibilityEnabled
         $script:S.NotificationSoundEnabled=$oldNotificationSoundEnabled
         $script:S.NotificationSoundType=$oldNotificationSoundType
@@ -8691,6 +9133,7 @@ function Show-Settings {
         $script:S.TrayTickerRightMargin=$oldTrayTickerRightMargin
         Restart-BriefingTickerTimer
         Close-DetailImmediate
+        Close-MessengerPopup
         $script:PreviewWidthControl=$null
         $script:PreviewHeightControl=$null
         $dlg.Close()
@@ -8732,6 +9175,8 @@ function Show-Settings {
         $script:S.DetailAutoCloseSeconds=[int]$AutoSeconds.Value
         $script:S.DetailCloseEffect=if($EffectBox.SelectedIndex -eq 1){'Instant'}else{'Fade'}
         $script:S.DetailCompactEnabled=[bool]$CompactCheck.Checked
+        $script:S.NotificationPopupMode=if($PopupModeBox.SelectedIndex -eq 1){'Detailed'}else{'Messenger'}
+        $script:S.MessengerFontSize=[double]$MessengerFontSize.Value
         $script:S.SymbolCompatibilityEnabled=(-not [bool]$OriginalEmojiCheck.Checked)
         $script:S.NotificationSoundEnabled=[bool]$SoundCheck.Checked
         $script:S.NotificationSoundType=$soundPairs[$SoundBox.SelectedIndex].K
@@ -8751,6 +9196,7 @@ function Show-Settings {
         Save-Settings
         try{[void](Invoke-HistoryRetentionCleanup $true)}catch{}
         Close-DetailImmediate
+        Close-MessengerPopup
         $script:PreviewWidthControl=$null
         $script:PreviewHeightControl=$null
         $dlg.Close()

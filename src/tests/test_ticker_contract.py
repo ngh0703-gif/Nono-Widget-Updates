@@ -251,13 +251,15 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("HistoryRecoveryConnectionMisses", body)
         self.assertIn("HistoryRecoveryBatchMisses", body)
         self.assertIn("Stop-HistoryRecovery 'connection-lost'", body)
-        self.assertIn("Stop-HistoryRecovery 'batch-unavailable'", body)
+        self.assertIn("HistoryRecoveryPendingTask", body)
         self.assertIn("Stop-HistoryRecovery 'time-limit'", body)
         self.assertIn("HistoryRecoveryProgressCallback", body)
         self.assertIn("$elapsed -ge 6", body)
         self.assertIn("StableRounds -ge 2", body)
         self.assertIn("NoMoveRounds -ge 2", body)
-        self.assertIn("HistoryRecoveryScrolls -ge 80", body)
+        self.assertIn("HistoryRecoveryScrolls -ge 40", body)
+        self.assertIn("$timer.Interval=250", body)
+        self.assertNotIn("Wait-AsyncTask $task", body)
         self.assertNotIn("if(-not $script:WebView2Connected){ return }", body)
 
     def test_recovery_history_button_shows_progress(self):
@@ -284,8 +286,9 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("nodes=allNodes.slice(0,headCount).concat(allNodes.slice(-tailCount));", body)
         self.assertIn("processedCount:nodes.length", body)
         self.assertNotIn("items:items.slice(-200)", body)
-        self.assertIn("$json=Wait-AsyncTask $task 5500", SOURCE)
-        self.assertIn("$json=Wait-AsyncTask $task 5000", SOURCE)
+        self.assertIn("HistoryRecoveryPendingTask", SOURCE)
+        self.assertIn("HistoryRecoveryPendingStartedAt", SOURCE)
+        self.assertIn("$pendingSeconds -ge 8", SOURCE)
         self.assertIn("'읽는 중'", SOURCE)
         self.assertIn("'분석 완료'", SOURCE)
         self.assertIn("이전 기록 탐색 ", SOURCE)
@@ -480,6 +483,21 @@ class TickerContractTests(unittest.TestCase):
         self.assertIsNotNone(fill)
         self.assertIn("kind -eq 'manual-current'", fill.group(0))
 
+    def test_messenger_popup_remembers_geometry_and_uses_full_body(self):
+        block = re.search(r"function Show-MessengerPopup.*?function Show-CustomFallbackToast", SOURCE, re.S)
+        self.assertIsNotNone(block)
+        body = block.group(0)
+        self.assertIn("New-Object NonoResponsiveForm", body)
+        self.assertIn("Build-MainSummaryHtml $displayText $fontName $fontSize '#FFFFFF' '#252830' @() $false", body)
+        self.assertIn("MessengerPopupX", body)
+        self.assertIn("MessengerPopupY", body)
+        self.assertIn("MessengerPopupWidth", body)
+        self.assertIn("MessengerPopupHeight", body)
+        self.assertIn("Save-Settings", body)
+        self.assertIn("$fontName=[string]$script:S.FontName", body)
+        self.assertIn("MessengerFontSize", body)
+        self.assertIn("쪽지 카드 · 위치/크기 기억", SOURCE)
+
     def test_detailed_notification_body_is_immediately_visible_and_retried_if_blank(self):
         detail = re.search(r"function Show-DetailedPopup.*?function Show-CustomFallbackToast", SOURCE, re.S)
         self.assertIsNotNone(detail)
@@ -498,7 +516,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.35'", SOURCE)
+        self.assertIn("Trace 'START 1.4.36'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -773,7 +791,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.35'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.36'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

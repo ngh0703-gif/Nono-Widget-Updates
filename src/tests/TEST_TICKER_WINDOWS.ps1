@@ -82,7 +82,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.35 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.36 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -150,7 +150,10 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.35'''){throw 'v1.4.35 app version marker missing'}
+if($sourceText -notmatch 'function Show-MessengerPopup'){throw 'Messenger note popup missing'}
+if($sourceText -notmatch 'MessengerPopupX' -or $sourceText -notmatch 'MessengerPopupY' -or $sourceText -notmatch 'MessengerPopupWidth' -or $sourceText -notmatch 'MessengerPopupHeight'){throw 'Messenger geometry persistence missing'}
+if($sourceText -notmatch 'MessengerFontSize'){throw 'Messenger font-size setting missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.35'''){throw 'v1.4.36 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -188,7 +191,7 @@ if($sourceText -notmatch 'function Save-HistoryBoardLayout'){throw 'Dedicated hi
 if($sourceText -notmatch '\$recover\.Text=''누락 복구'''){throw 'History-board recovery button missing'}
 if($sourceText -notmatch 'HistoryRecoveryConnectionMisses'){throw 'Recovery connection watchdog missing'}
 if($sourceText -notmatch "Stop-HistoryRecovery 'connection-lost'"){throw 'Recovery connection-lost exit missing'}
-if($sourceText -notmatch "Stop-HistoryRecovery 'batch-unavailable'"){throw 'Recovery batch-unavailable exit missing'}
+if($sourceText -notmatch 'HistoryRecoveryPendingTask'){throw 'Recovery async pending-task state missing'}
 if($sourceText -notmatch "Stop-HistoryRecovery 'time-limit'"){throw 'Recovery hard time limit missing'}
 if($sourceText -notmatch 'HistoryRecoveryProgressCallback'){throw 'Recovery progress callback missing'}
 if(-not $sourceText.Contains("$" + "recover.Text='복구 취소'")){throw 'Recovery cancel-button state missing'}
@@ -206,7 +209,7 @@ if($sourceText -notmatch '\$elapsed -ge 6' -or $sourceText -notmatch 'StableRoun
 if($sourceText -notmatch 'const maxNodes=Math\.max\(24,Math\.min\(80,\$n\*8\)\);'){throw 'Recovery DOM parsing is not bounded'}
 if($sourceText -match 'items:items\.slice\(-200\)'){throw 'Legacy parse-all recovery payload still present'}
 if($sourceText -notmatch 'processedCount:nodes\.length'){throw 'Recovery processed-node telemetry missing'}
-if(-not $sourceText.Contains("$" + "json=Wait-AsyncTask $" + "task 5500")){throw 'Recovery batch timeout not reduced'}
+if($sourceText -notmatch '\$pendingSeconds -ge 8'){throw 'Recovery async per-request timeout missing'}
 if($sourceText -notmatch '이전 기록 탐색 ' -or $sourceText -notmatch '응답 재시도 '){throw 'Recovery stage feedback missing'}
 if($sourceText -match 'TaskbarOverflowOpen\s*=|ScheduleTaskbarReassert|OnTaskbarWinEvent|Xaml_WindowedPopupClass'){throw 'Obsolete overflow popup fight code remains'}
 if($sourceText -notmatch '\$script:TickerMiniBrowser\.SetBounds\(0,0,\$cw,\$ch\)'){throw 'Floating ticker explicit viewport resize missing'}
@@ -511,7 +514,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.35 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.36 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -571,7 +574,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.35'''){throw 'v1.4.35 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.35'''){throw 'v1.4.36 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -609,7 +612,7 @@ if($sourceText -notmatch 'function Save-HistoryBoardLayout'){throw 'Dedicated hi
 if($sourceText -notmatch '\$recover\.Text=''누락 복구'''){throw 'History-board recovery button missing'}
 if($sourceText -notmatch 'HistoryRecoveryConnectionMisses'){throw 'Recovery connection watchdog missing'}
 if($sourceText -notmatch "Stop-HistoryRecovery 'connection-lost'"){throw 'Recovery connection-lost exit missing'}
-if($sourceText -notmatch "Stop-HistoryRecovery 'batch-unavailable'"){throw 'Recovery batch-unavailable exit missing'}
+if($sourceText -notmatch 'HistoryRecoveryPendingTask'){throw 'Recovery async pending-task state missing'}
 if($sourceText -notmatch "Stop-HistoryRecovery 'time-limit'"){throw 'Recovery hard time limit missing'}
 if($sourceText -notmatch 'HistoryRecoveryProgressCallback'){throw 'Recovery progress callback missing'}
 if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History recovery completion refresh hook missing'}
