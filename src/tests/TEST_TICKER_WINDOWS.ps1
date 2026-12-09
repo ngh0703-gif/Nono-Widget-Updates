@@ -82,7 +82,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.39 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.40 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -119,7 +119,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.39'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.40'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -153,12 +153,13 @@ if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click upd
 if($sourceText -notmatch 'function Show-MessengerPopup'){throw 'Messenger note popup missing'}
 if($sourceText -notmatch 'MessengerPopupX' -or $sourceText -notmatch 'MessengerPopupY' -or $sourceText -notmatch 'MessengerPopupWidth' -or $sourceText -notmatch 'MessengerPopupHeight'){throw 'Messenger geometry persistence missing'}
 if($sourceText -notmatch 'MessengerFontSize'){throw 'Messenger font-size setting missing'}
+if($sourceText -notmatch 'MessengerTopMost = \$false' -or $sourceText -notmatch '\$popup\.TopMost=\[bool\]\$script:S\.MessengerTopMost' -or $sourceText -notmatch "MessengerTopMostCheck\.Text='쪽지 항상 위'"){throw 'Messenger user-selectable topmost contract missing'}
 if($sourceText -notmatch '\$senderControl\.FindForm\(\)' -or $sourceText -notmatch '\$owner\.Close\(\)'){throw 'Messenger X close-owner contract missing'}
 if($sourceText -notmatch 'System\.Drawing\.Size\(320,150\)' -or $sourceText -notmatch 'SizeType\]::Absolute,66' -or $sourceText -notmatch 'SizeType\]::Absolute,62'){throw 'Messenger header safe-room contract missing'}
 if($sourceText -notmatch '\$close=New-Object System\.Windows\.Forms\.Label' -or $sourceText -notmatch 'ContentAlignment\]::MiddleCenter'){throw 'Messenger centered close-label contract missing'}
 if($sourceText -notmatch 'MessengerPopupX=\[int\]\$script:S\.MessengerPopupX' -or $sourceText -notmatch 'MessengerPopupHeight=\[int\]\$script:S\.MessengerPopupHeight'){throw 'Messenger settings persistence contract missing'}
 if($sourceText -notmatch '\$popup\.Add_Move' -or $sourceText -notmatch '\$popup\.Add_ResizeEnd'){throw 'Messenger live geometry persistence contract missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.39'''){throw 'v1.4.39 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.40'''){throw 'v1.4.40 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -519,7 +520,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.39 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.40 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -556,7 +557,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.39'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.40'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -579,7 +580,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.39'''){throw 'v1.4.39 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.40'''){throw 'v1.4.40 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}

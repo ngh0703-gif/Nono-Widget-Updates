@@ -505,6 +505,12 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("TextAlign=[System.Drawing.ContentAlignment]::MiddleCenter", body)
         self.assertIn("Padding(0,4,10,4)", body)
 
+    def test_messenger_topmost_is_user_selectable_and_defaults_off(self):
+        self.assertIn("MessengerTopMost = $false", SOURCE)
+        self.assertIn("$popup.TopMost=[bool]$script:S.MessengerTopMost", SOURCE)
+        self.assertIn("$MessengerTopMostCheck.Text='쪽지 항상 위'", SOURCE)
+        self.assertIn("MessengerTopMost=[bool]$script:S.MessengerTopMost", SOURCE)
+
     def test_messenger_settings_are_written_to_settings_json(self):
         block = re.search(r"function Save-Settings.*?function Schedule-SettingsSave", SOURCE, re.S)
         self.assertIsNotNone(block)
@@ -516,6 +522,7 @@ class TickerContractTests(unittest.TestCase):
             "MessengerPopupWidth=[int]$script:S.MessengerPopupWidth",
             "MessengerPopupHeight=[int]$script:S.MessengerPopupHeight",
             "MessengerFontSize=[double]$script:S.MessengerFontSize",
+            "MessengerTopMost=[bool]$script:S.MessengerTopMost",
         ):
             self.assertIn(key, body)
 
@@ -554,7 +561,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.39'", SOURCE)
+        self.assertIn("Trace 'START 1.4.40'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -741,7 +748,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$settingsFooter.Height=76", SOURCE)
         self.assertIn("$bottomEdge=40", SOURCE)
         self.assertIn("RowStyle([System.Windows.Forms.SizeType]::Absolute,112)", SOURCE)
-        self.assertIn("@(42,58,42,42,42,42,42,44,44,76,64,160,100,132,200,160)", SOURCE)
+        self.assertIn("@(42,58,42,42,42,42,42,44,44,76,64,184,100,132,200,160)", SOURCE)
 
     def test_v142_history_board_uses_dedicated_layout_file_and_recovery_button(self):
         for token in (
@@ -829,7 +836,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.39'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.40'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

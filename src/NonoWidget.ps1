@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.39'
-$script:AppVersion='1.4.39'
+Trace 'START 1.4.40'
+$script:AppVersion='1.4.40'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -392,6 +392,7 @@ function Default-Settings {
         MessengerPopupWidth = 420
         MessengerPopupHeight = 190
         MessengerFontSize = 10
+        MessengerTopMost = $false
         NotificationSoundEnabled = $true
         NotificationSoundType = 'ClassicDingDong'
         SymbolCompatibilityEnabled = $false
@@ -447,7 +448,7 @@ function Load-Settings {
     if (Test-Path $SettingsPath) {
         try {
             $r = Get-Content $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationPopupMode','MessengerPopupX','MessengerPopupY','MessengerPopupWidth','MessengerPopupHeight','MessengerFontSize','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryCount','HistoryRecoverySyncTickerCount','HistoryAutoDeleteEnabled','HistoryAutoDeleteValue','HistoryAutoDeleteUnit','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','HistoryBoardSplitDistance','HistoryBoardMaximized','HistoryBoardColumnWeights','HistoryBoardColumnOrder','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
+            foreach($n in 'TopMost','X','Y','Width','Height','NonoUrl','Opacity','Theme','AccentColor','FontName','FontSize','DetailPopupEnabled','DetailAutoCloseSeconds','DetailCloseEffect','DetailFontName','DetailFontSize','DetailPopupWidth','DetailPopupHeight','DetailCompactEnabled','NotificationPopupMode','MessengerPopupX','MessengerPopupY','MessengerPopupWidth','MessengerPopupHeight','MessengerFontSize','MessengerTopMost','NotificationSoundEnabled','NotificationSoundType','SymbolCompatibilityEnabled','KeywordFilterEnabled','AlertKeywords','HistoryEnabled','TickerEnabled','TickerPosition','TickerEffect','TickerIntervalSeconds','TickerSourceMode','TickerBriefingCount','TickerFontSize','TickerBold','TickerSpeed','TickerRepeatCount','TickerHoldSeconds','TickerOrderMode','TickerPauseOnHover','HistoryRecoveryCount','HistoryRecoverySyncTickerCount','HistoryAutoDeleteEnabled','HistoryAutoDeleteValue','HistoryAutoDeleteUnit','TrayTickerEnabled','TrayTickerMode','TrayTickerDocked','TrayTickerWidth','TrayTickerHeight','TrayTickerOpacity','TrayTickerTopMost','TrayTickerX','TrayTickerY','TrayTickerTaskbarAlign','HistoryBoardWidth','HistoryBoardHeight','HistoryBoardX','HistoryBoardY','HistoryBoardSplitPercent','HistoryBoardSplitDistance','HistoryBoardMaximized','HistoryBoardColumnWeights','HistoryBoardColumnOrder','TrayTickerRightMargin','UpdateManifestUrl','AutoUpdateCheck','UpdateCheckHours') {
                 if ($null -ne $r.$n) { $o.$n = $r.$n }
             }
         } catch { Log ("settings load failed: " + $_.Exception.Message) }
@@ -5903,6 +5904,7 @@ function Save-Settings {
             MessengerPopupWidth=[int]$script:S.MessengerPopupWidth
             MessengerPopupHeight=[int]$script:S.MessengerPopupHeight
             MessengerFontSize=[double]$script:S.MessengerFontSize
+            MessengerTopMost=[bool]$script:S.MessengerTopMost
             NotificationSoundEnabled=[bool]$script:S.NotificationSoundEnabled
             NotificationSoundType=[string]$script:S.NotificationSoundType
             SymbolCompatibilityEnabled=[bool]$script:S.SymbolCompatibilityEnabled
@@ -7268,7 +7270,7 @@ function Show-MessengerPopup([string]$Title,[string]$Raw) {
         $popup.Text=''
         $popup.FormBorderStyle=[System.Windows.Forms.FormBorderStyle]::None
         $popup.ShowInTaskbar=$false
-        $popup.TopMost=$true
+        $popup.TopMost=[bool]$script:S.MessengerTopMost
         $popup.StartPosition=[System.Windows.Forms.FormStartPosition]::Manual
         $popup.MinimumSize=New-Object System.Drawing.Size(320,150)
         $popup.MaximumSize=New-Object System.Drawing.Size(900,600)
@@ -8231,6 +8233,7 @@ function Show-Settings {
     $oldDetailCompactEnabled=[bool]$script:S.DetailCompactEnabled
     $oldNotificationPopupMode=[string]$script:S.NotificationPopupMode
     $oldMessengerFontSize=[double]$script:S.MessengerFontSize
+    $oldMessengerTopMost=[bool]$script:S.MessengerTopMost
     $oldSymbolCompatibilityEnabled=[bool]$script:S.SymbolCompatibilityEnabled
     $oldNotificationSoundEnabled=[bool]$script:S.NotificationSoundEnabled
     $oldNotificationSoundType=[string]$script:S.NotificationSoundType
@@ -8297,7 +8300,7 @@ function Show-Settings {
     $table.RowCount=16
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,165)))
     [void]$table.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
-    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,160,100,132,200,160)){
+    foreach($rh in @(42,58,42,42,42,42,42,44,44,76,64,184,100,132,200,160)){
         [void]$table.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,$rh)))
     }
     $settingsScroll.Controls.Add($table)
@@ -8590,6 +8593,12 @@ function Show-Settings {
     $MessengerFontPanel.Controls.Add($MessengerFontSize)
     $MessengerFontPanel.Controls.Add($MessengerFontHint)
 
+    $MessengerTopMostCheck=New-Object System.Windows.Forms.CheckBox
+    $MessengerTopMostCheck.Text='쪽지 항상 위'
+    $MessengerTopMostCheck.Checked=[bool]$script:S.MessengerTopMost
+    $MessengerTopMostCheck.AutoSize=$true
+    $MessengerTopMostCheck.Margin=New-Object System.Windows.Forms.Padding(0,2,0,4)
+
     $NotifyModeHint=New-Object System.Windows.Forms.Label
     $NotifyModeHint.Text='※ 쪽지형은 자동 종료하지 않으며, X로 닫을 때 마지막 위치와 크기를 저장합니다. 첫 위치는 화면 좌상단입니다.'
     $NotifyModeHint.AutoSize=$true
@@ -8598,6 +8607,7 @@ function Show-Settings {
     $NotifyPanel.Controls.Add($DetailCheck)
     $NotifyPanel.Controls.Add($PopupModePanel)
     $NotifyPanel.Controls.Add($MessengerFontPanel)
+    $NotifyPanel.Controls.Add($MessengerTopMostCheck)
     $NotifyPanel.Controls.Add($NotifyModeHint)
     $table.Controls.Add($NotifyPanel,1,11)
 
@@ -9097,6 +9107,7 @@ function Show-Settings {
         $script:S.DetailCompactEnabled=[bool]$CompactCheck.Checked
         $script:S.NotificationPopupMode=if($PopupModeBox.SelectedIndex -eq 1){'Detailed'}else{'Messenger'}
         $script:S.MessengerFontSize=[double]$MessengerFontSize.Value
+        $script:S.MessengerTopMost=[bool]$MessengerTopMostCheck.Checked
         $script:S.SymbolCompatibilityEnabled=(-not [bool]$OriginalEmojiCheck.Checked)
         $script:S.NotificationSoundEnabled=[bool]$SoundCheck.Checked
         $script:S.NotificationSoundType=$soundPairs[$SoundBox.SelectedIndex].K
@@ -9135,6 +9146,7 @@ function Show-Settings {
         $script:S.DetailCompactEnabled=$oldDetailCompactEnabled
         $script:S.NotificationPopupMode=$oldNotificationPopupMode
         $script:S.MessengerFontSize=$oldMessengerFontSize
+        $script:S.MessengerTopMost=$oldMessengerTopMost
         $script:S.SymbolCompatibilityEnabled=$oldSymbolCompatibilityEnabled
         $script:S.NotificationSoundEnabled=$oldNotificationSoundEnabled
         $script:S.NotificationSoundType=$oldNotificationSoundType
@@ -9215,6 +9227,7 @@ function Show-Settings {
         $script:S.DetailCompactEnabled=[bool]$CompactCheck.Checked
         $script:S.NotificationPopupMode=if($PopupModeBox.SelectedIndex -eq 1){'Detailed'}else{'Messenger'}
         $script:S.MessengerFontSize=[double]$MessengerFontSize.Value
+        $script:S.MessengerTopMost=[bool]$MessengerTopMostCheck.Checked
         $script:S.SymbolCompatibilityEnabled=(-not [bool]$OriginalEmojiCheck.Checked)
         $script:S.NotificationSoundEnabled=[bool]$SoundCheck.Checked
         $script:S.NotificationSoundType=$soundPairs[$SoundBox.SelectedIndex].K
