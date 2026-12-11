@@ -267,10 +267,17 @@ class TickerContractTests(unittest.TestCase):
 
     def test_recovery_history_button_shows_progress(self):
         self.assertIn("$recover.Text='복구 취소'", SOURCE)
-        self.assertIn("$count.Text=('확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)", SOURCE)
+        self.assertIn("$count.Text=('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)", SOURCE)
         self.assertIn("$recover.Text=('완료 · 추가 '+$newCount+'개')", SOURCE)
         self.assertIn("$recover.Text=('취소 · 신규 '+$newCount+'개')", SOURCE)
         self.assertIn("$historyRecoveryResultTimer.Interval=4500", SOURCE)
+
+    def test_recovery_diagnostics_are_visible_in_history_board(self):
+        self.assertIn("DOM 0 · 후보 0 · 확인 0/", SOURCE)
+        self.assertIn("param($seen,$target,$assistantCount,$scrolls,$newCount,$stage,$domCount=0,$candidateCount=0", SOURCE)
+        self.assertIn("'DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '", SOURCE)
+        self.assertIn("history recovery DOM has messages but no briefing candidate; continue scrolling", SOURCE)
+        self.assertIn("$briefingMatches -gt 0 -and $elapsed -ge 6", SOURCE)
 
     def test_recovery_is_bounded_by_configured_recent_count(self):
         recovery = re.search(r"function Start-HistoryRecovery.*?function Get-WebViewExtractScript", SOURCE, re.S)
@@ -579,7 +586,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.41'", SOURCE)
+        self.assertIn("Trace 'START 1.4.42'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -854,7 +861,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.41'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.42'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

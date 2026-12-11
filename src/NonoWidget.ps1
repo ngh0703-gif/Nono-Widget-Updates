@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.41'
-$script:AppVersion='1.4.41'
+Trace 'START 1.4.42'
+$script:AppVersion='1.4.42'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -1400,7 +1400,7 @@ function Start-HistoryRecoveryAsyncRequest([string]$Kind) {
         try {
             $pcb=$script:HistoryRecoveryProgressCallback
             if($null -ne $pcb){
-                & $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget 0 $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount $stage
+                & $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount $stage $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryLastCandidateCount 0 0 0 0 ''
             }
         } catch {}
     } catch {
@@ -1534,7 +1534,7 @@ function Process-HistoryRecoveryBatch([object]$batch) {
 
     try {
         $pcb=$script:HistoryRecoveryProgressCallback
-        if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '분석 완료'}
+        if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '분석 완료' $assistantCount $briefingMatches $itemCount $selectorCount $articleCount $turnCount $pageUrl}
     } catch {}
 
     if($seen -ge $script:HistoryRecoveryTarget){
@@ -1548,9 +1548,13 @@ function Process-HistoryRecoveryBatch([object]$batch) {
 
     $elapsed=0.0
     try{$elapsed=((Get-Date)-$script:HistoryRecoveryStartedAt).TotalSeconds}catch{}
-    if($seen -gt 0 -and $elapsed -ge 6 -and $script:HistoryRecoveryStableRounds -ge 2 -and $script:HistoryRecoveryNoMoveRounds -ge 2){
+    if($seen -gt 0 -and $briefingMatches -gt 0 -and $elapsed -ge 6 -and $script:HistoryRecoveryStableRounds -ge 2 -and $script:HistoryRecoveryNoMoveRounds -ge 2){
         Stop-HistoryRecovery 'confirmed-history-end'
         return $true
+    }
+
+    if($seen -eq 0 -and $assistantCount -gt 0 -and $briefingMatches -eq 0){
+        Log ('history recovery DOM has messages but no briefing candidate; continue scrolling assistants=' + $assistantCount + ' processed=' + $processedCount + ' selector=' + $selectorCount + ' articles=' + $articleCount + ' turns=' + $turnCount + ' url=' + $pageUrl)
     }
 
     if($script:HistoryRecoveryScrolls -ge 40){
@@ -5385,18 +5389,18 @@ function Show-HistoryBoard([string]$SelectPath='') {
             $target=Get-HistoryRecoveryTargetCount
             $recover.Enabled=$true
             $recover.Text='복구 취소'
-            $count.Text=('확인 0/'+$target+' · 신규 0')
+            $count.Text=('DOM 0 · 후보 0 · 확인 0/'+$target+' · 신규 0 · 준비 중')
             $script:HistoryRecoveryCompletionCallback=$null
             $script:HistoryRecoveryProgressCallback=$null
             Stop-HistoryRecovery 'manual-restart'
 
             $script:HistoryRecoveryProgressCallback={
-                param($seen,$target,$assistantCount,$scrolls,$newCount,$stage)
+                param($seen,$target,$assistantCount,$scrolls,$newCount,$stage,$domCount=0,$candidateCount=0,$itemCount=0,$selectorCount=0,$articleCount=0,$turnCount=0,$pageUrl='')
                 try{
                     if(-$dlg.IsDisposed){
                         $recover.Text='복구 취소'
                         $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
-                        $count.Text=('확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
+                        $count.Text=('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
                     }
                 }catch{}
             }.GetNewClosure()
@@ -8878,12 +8882,12 @@ function Show-Settings {
             Stop-HistoryRecovery 'manual-restart'
 
             $script:HistoryRecoveryProgressCallback={
-                param($seen,$target,$assistantCount,$scrolls,$newCount,$stage)
+                param($seen,$target,$assistantCount,$scrolls,$newCount,$stage,$domCount=0,$candidateCount=0,$itemCount=0,$selectorCount=0,$articleCount=0,$turnCount=0,$pageUrl='')
                 try{
                     if(-$dlg.IsDisposed){
                         $RecoveryNow.Text='복구 취소'
                         $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
-                        Set-HistoryRecoveryStatus ('확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
+                        Set-HistoryRecoveryStatus ('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
                     }
                 }catch{}
             }.GetNewClosure()
