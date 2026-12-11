@@ -204,7 +204,7 @@ if($sourceText -notmatch 'data-turn="assistant"' -or $sourceText -notmatch 'conv
 if($sourceText -notmatch "Stop-HistoryRecovery 'time-limit'"){throw 'Recovery hard time limit missing'}
 if($sourceText -notmatch 'HistoryRecoveryProgressCallback'){throw 'Recovery progress callback missing'}
 if(-not $sourceText.Contains("$" + "recover.Text='복구 취소'")){throw 'Recovery cancel-button state missing'}
-if(-not $sourceText.Contains("$" + "count.Text=('확인 '+$" + "seen+'/'+$" + "target+' · 신규 '+$" + "newCount+$" + "suffix)")){throw 'Recovery checked/new progress text missing'}
+if(-not $sourceText.Contains("$" + "count.Text=('DOM '+$" + "domCount+' · 후보 '+$" + "candidateCount+' · 확인 '+$" + "seen+'/'+$" + "target+' · 신규 '+$" + "newCount+$" + "suffix)")){throw 'Recovery DOM/candidate progress text missing'}
 if(-not $sourceText.Contains("$" + "recover.Text=('완료 · 추가 '+$" + "newCount+'개')")){throw 'Recovery completion result text missing'}
 if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History recovery completion refresh hook missing'}
 if($sourceText -notmatch 'HistoryRecoveryNewCount'){throw 'Recovery new-item counter missing'}
