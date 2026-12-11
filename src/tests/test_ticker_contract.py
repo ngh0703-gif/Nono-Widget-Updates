@@ -261,7 +261,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$timer.Interval=250", body)
         self.assertIn("HistoryRecoveryNextActionAt", body)
         self.assertIn("Repair-HistoryRecoveryDom", body)
-        self.assertIn("$seen -gt 0 -and $elapsed -ge 6", body)
+        self.assertIn("$seen -gt 0 -and $briefingMatches -gt 0 -and $elapsed -ge 6", body)
         self.assertNotIn("Wait-AsyncTask $task", body)
         self.assertNotIn("if(-not $script:WebView2Connected){ return }", body)
 
