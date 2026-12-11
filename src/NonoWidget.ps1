@@ -1812,7 +1812,7 @@ function Start-HistoryRecovery {
 
     $timer.Add_Tick({
         try { Invoke-HistoryRecoveryPump } catch { Log ('history recovery timer pump failed: ' + $_.Exception.Message) }
-    }))
+    })
 
     Log ('history recovery started target=' + $script:HistoryRecoveryTarget + ' async=1')
     $timer.Start()
