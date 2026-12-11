@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.40'
-$script:AppVersion='1.4.40'
+Trace 'START 1.4.41'
+$script:AppVersion='1.4.41'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -570,6 +570,10 @@ $script:HistoryRecoveryPendingKind = ''
 $script:HistoryRecoveryPendingStartedAt = [datetime]::MinValue
 $script:HistoryRecoveryPhase = 'Idle'
 $script:HistoryRecoveryErrorCount = 0
+$script:HistoryRecoveryNextActionAt = [datetime]::MinValue
+$script:HistoryRecoveryDomReloaded = $false
+$script:HistoryRecoveryLastDomCount = 0
+$script:HistoryRecoveryLastCandidateCount = 0
 $script:LastHistoryCleanupAt = [datetime]::MinValue
 $script:TickerMiniForm = $null
 $script:TickerMiniBrowser = $null
@@ -1056,8 +1060,27 @@ function Get-HistoryRecoveryExtractScript([int]$Limit) {
     return '';
   }
 
-  let allNodes=Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
-  if(!allNodes.length)allNodes=Array.from(document.querySelectorAll('article')).filter(n=>(n.innerText||'').trim().length>0);
+  function collectMessageNodes(){
+    const primary=[];
+    const seen=new Set();
+    const add=(n)=>{if(n && !seen.has(n)){seen.add(n);primary.push(n);}};
+    [
+      '[data-message-author-role="assistant"]',
+      '[data-turn="assistant"]',
+      '[data-author="assistant"]'
+    ].forEach(sel=>{try{document.querySelectorAll(sel).forEach(add);}catch(e){}});
+
+    const articles=Array.from(document.querySelectorAll('article')).filter(n=>(n.innerText||'').trim().length>0);
+    const turns=Array.from(document.querySelectorAll('[data-testid^="conversation-turn-"],[data-testid*="conversation-turn"]')).filter(n=>(n.innerText||'').trim().length>0);
+
+    let nodes=primary;
+    if(!nodes.length)nodes=articles;
+    if(!nodes.length)nodes=turns;
+    return {nodes:nodes,primaryCount:primary.length,articleCount:articles.length,turnCount:turns.length};
+  }
+
+  const collected=collectMessageNodes();
+  let allNodes=collected.nodes;
 
   // Long Nono chats can materialize a large DOM. Parsing every assistant
   // message can make ExecuteScriptAsync exceed the recovery timeout. Recovery
@@ -1081,7 +1104,12 @@ function Get-HistoryRecoveryExtractScript([int]$Limit) {
     items:items,
     assistantCount:allNodes.length,
     processedCount:nodes.length,
-    firstText:allNodes.length ? norm((allNodes[0].innerText||'')).slice(0,160) : ''
+    firstText:allNodes.length ? norm((allNodes[0].innerText||'')).slice(0,160) : '',
+    selectorCount:collected.primaryCount,
+    articleCount:collected.articleCount,
+    turnCount:collected.turnCount,
+    url:location.href,
+    visibility:(document.visibilityState||'')
   };
 })()
 "@
@@ -1103,8 +1131,11 @@ function Get-HistoryRecoveryBatch([int]$Limit) {
 function Get-HistoryRecoveryScrollScript {
     return @'
 (() => {
-  const msgs=Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
-  const first=msgs.length ? msgs[0] : document.querySelector('article');
+  const primary=Array.from(document.querySelectorAll('[data-message-author-role="assistant"],[data-turn="assistant"],[data-author="assistant"]'));
+  const articles=Array.from(document.querySelectorAll('article')).filter(n=>(n.innerText||'').trim().length>0);
+  const turns=Array.from(document.querySelectorAll('[data-testid^="conversation-turn-"],[data-testid*="conversation-turn"]')).filter(n=>(n.innerText||'').trim().length>0);
+  const msgs=primary.length ? primary : (articles.length ? articles : turns);
+  const first=msgs.length ? msgs[0] : null;
 
   // "이전/더 보기/Load more" 류가 있으면 먼저 눌러 본다.
   let clicked='';
@@ -1149,10 +1180,12 @@ function Get-HistoryRecoveryScrollScript {
     try{
       const before=sc.scrollTop||0;
       maxHeight=Math.max(maxHeight,sc.scrollHeight||0);
-      sc.scrollTop=0;
+      const jump=Math.max(900,Math.floor((sc.clientHeight||600)*1.5));
+      const next=Math.max(0,before-jump);
+      sc.scrollTop=next;
       sc.dispatchEvent(new Event('scroll',{bubbles:true}));
-      sc.dispatchEvent(new WheelEvent('wheel',{deltaY:-1400,bubbles:true,cancelable:true}));
-      if(Math.abs((sc.scrollTop||0)-before)>2 || before>2)changed++;
+      sc.dispatchEvent(new WheelEvent('wheel',{deltaY:-900,bubbles:true,cancelable:true}));
+      if(Math.abs((sc.scrollTop||0)-before)>2 || before>next)changed++;
       if((sc.scrollTop||0)<=2)atTop++;
     }catch(e){}
   }
@@ -1167,6 +1200,11 @@ function Get-HistoryRecoveryScrollScript {
   return {
     ok:true,
     assistantCount:msgs.length,
+    primaryCount:primary.length,
+    articleCount:articles.length,
+    turnCount:turns.length,
+    visibility:(document.visibilityState||''),
+    url:location.href,
     candidates:candidates.length,
     changed:changed,
     atTop:atTop,
@@ -1183,8 +1221,11 @@ function Scroll-WebViewHistoryEarlier {
         if(-not $script:WebView2Ready -or $null -eq $script:WebView.CoreWebView2){ return $null }
         $js=@'
 (() => {
-  const msgs=Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
-  const first=msgs.length ? msgs[0] : document.querySelector('article');
+  const primary=Array.from(document.querySelectorAll('[data-message-author-role="assistant"],[data-turn="assistant"],[data-author="assistant"]'));
+  const articles=Array.from(document.querySelectorAll('article')).filter(n=>(n.innerText||'').trim().length>0);
+  const turns=Array.from(document.querySelectorAll('[data-testid^="conversation-turn-"],[data-testid*="conversation-turn"]')).filter(n=>(n.innerText||'').trim().length>0);
+  const msgs=primary.length ? primary : (articles.length ? articles : turns);
+  const first=msgs.length ? msgs[0] : null;
 
   // "이전/더 보기/Load more" 류가 있으면 먼저 눌러 본다.
   let clicked='';
@@ -1229,10 +1270,12 @@ function Scroll-WebViewHistoryEarlier {
     try{
       const before=sc.scrollTop||0;
       maxHeight=Math.max(maxHeight,sc.scrollHeight||0);
-      sc.scrollTop=0;
+      const jump=Math.max(900,Math.floor((sc.clientHeight||600)*1.5));
+      const next=Math.max(0,before-jump);
+      sc.scrollTop=next;
       sc.dispatchEvent(new Event('scroll',{bubbles:true}));
-      sc.dispatchEvent(new WheelEvent('wheel',{deltaY:-1400,bubbles:true,cancelable:true}));
-      if(Math.abs((sc.scrollTop||0)-before)>2 || before>2)changed++;
+      sc.dispatchEvent(new WheelEvent('wheel',{deltaY:-900,bubbles:true,cancelable:true}));
+      if(Math.abs((sc.scrollTop||0)-before)>2 || before>next)changed++;
       if((sc.scrollTop||0)<=2)atTop++;
     }catch(e){}
   }
@@ -1247,6 +1290,11 @@ function Scroll-WebViewHistoryEarlier {
   return {
     ok:true,
     assistantCount:msgs.length,
+    primaryCount:primary.length,
+    articleCount:articles.length,
+    turnCount:turns.length,
+    visibility:(document.visibilityState||''),
+    url:location.href,
     candidates:candidates.length,
     changed:changed,
     atTop:atTop,
@@ -1295,6 +1343,7 @@ function Stop-HistoryRecovery([string]$Reason='done') {
     $script:HistoryRecoveryPendingKind=''
     $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
     $script:HistoryRecoveryPhase='Idle'
+    $script:HistoryRecoveryNextActionAt=[datetime]::MinValue
 
     $seen=[int]$script:HistoryRecoverySeen.Count
     $newCount=[int]$script:HistoryRecoveryNewCount
@@ -1369,10 +1418,50 @@ function Start-HistoryRecoveryAsyncRequest([string]$Kind) {
     }
 }
 
+function Repair-HistoryRecoveryDom {
+    try {
+        if(-not $script:HistoryRecoveryStarted){ return $false }
+        if(-not $script:WebView2Ready -or $null -eq $script:WebView -or $null -eq $script:WebView.CoreWebView2){ return $false }
+        if($script:HistoryRecoveryDomReloaded){ return $false }
+
+        $current=''
+        try{$current=[string]$script:WebView.Source.AbsoluteUri}catch{}
+        $target=[string]$script:S.NonoUrl
+        $action='reload'
+
+        if(-not [string]::IsNullOrWhiteSpace($target) -and (Is-ChatGptUrl $target) -and -not (Is-NonoTargetUrl $current)){
+            $script:WebView2Connected=$false
+            $script:WebView.CoreWebView2.Navigate($target)
+            $action='target-navigation'
+        }else{
+            $script:WebView2Connected=$false
+            $script:WebView.CoreWebView2.Reload()
+        }
+
+        $script:HistoryRecoveryDomReloaded=$true
+        $script:HistoryRecoveryBatchMisses=0
+        $script:HistoryRecoveryStableRounds=0
+        $script:HistoryRecoveryNoMoveRounds=0
+        $script:HistoryRecoveryPhase='batch'
+        $script:HistoryRecoveryNextActionAt=(Get-Date).AddMilliseconds(2800)
+        Set-HistoryRecoveryStatus ('채팅 다시 불러오는 중 · 확인 0/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount)
+        Log ('history recovery DOM repair action=' + $action + ' current=' + $current + ' target=' + $target)
+        return $true
+    } catch {
+        Log ('history recovery DOM repair failed: '+$_.Exception.Message)
+        return $false
+    }
+}
+
+
 function Process-HistoryRecoveryBatch([object]$batch) {
     if($null -eq $batch){ return $false }
 
-    foreach($item in @($batch.items)){
+    $batchItems=@($batch.items)
+    $itemCount=[int]$batchItems.Count
+    $briefingMatches=0
+
+    foreach($item in $batchItems){
         if(-not $script:HistoryRecoveryStarted){ return $false }
         $raw=[string]$item.text
         if([string]::IsNullOrWhiteSpace($raw)){ continue }
@@ -1380,6 +1469,7 @@ function Process-HistoryRecoveryBatch([object]$batch) {
         $sum=@()
         try{$sum=@($item.summary)}catch{}
         if(-not (Test-NonoBriefingContent $raw $sum)){ continue }
+        $briefingMatches++
 
         $h=Get-NonoHash $raw
         if(-not $script:HistoryRecoverySeen.ContainsKey($h)){
@@ -1409,6 +1499,16 @@ function Process-HistoryRecoveryBatch([object]$batch) {
     $assistantCount=0; try{$assistantCount=[int]$batch.assistantCount}catch{}
     $processedCount=0; try{$processedCount=[int]$batch.processedCount}catch{}
     $firstText=''; try{$firstText=[string]$batch.firstText}catch{}
+    $selectorCount=0;try{$selectorCount=[int]$batch.selectorCount}catch{}
+    $articleCount=0;try{$articleCount=[int]$batch.articleCount}catch{}
+    $turnCount=0;try{$turnCount=[int]$batch.turnCount}catch{}
+    $visibility='';try{$visibility=[string]$batch.visibility}catch{}
+    $pageUrl='';try{$pageUrl=[string]$batch.url}catch{}
+    $script:HistoryRecoveryLastDomCount=$assistantCount
+    $script:HistoryRecoveryLastCandidateCount=$briefingMatches
+
+    if($seen -eq 0 -and $itemCount -eq 0){$script:HistoryRecoveryBatchMisses++}
+    elseif($seen -gt 0 -or $briefingMatches -gt 0){$script:HistoryRecoveryBatchMisses=0}
 
     if($seen -eq $script:HistoryRecoveryLastCount -and
        $assistantCount -eq $script:HistoryRecoveryLastAssistantCount -and
@@ -1429,8 +1529,8 @@ function Process-HistoryRecoveryBatch([object]$batch) {
         $script:HistoryRecoveryNoMoveRounds=0
     }
 
-    Set-HistoryRecoveryStatus ('분석 완료 · 확인 ' + $seen + '/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount + ' · 탐색 ' + $script:HistoryRecoveryScrolls + '회')
-    Log ('history recovery progress seen=' + $seen + '/' + $script:HistoryRecoveryTarget + ' new=' + $script:HistoryRecoveryNewCount + ' assistants=' + $assistantCount + ' processed=' + $processedCount + ' stable=' + $script:HistoryRecoveryStableRounds + ' scrolls=' + $script:HistoryRecoveryScrolls)
+    Set-HistoryRecoveryStatus ('분석 완료 · DOM ' + $assistantCount + ' · 후보 ' + $briefingMatches + ' · 확인 ' + $seen + '/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount + ' · 탐색 ' + $script:HistoryRecoveryScrolls + '회')
+    Log ('history recovery progress seen=' + $seen + '/' + $script:HistoryRecoveryTarget + ' new=' + $script:HistoryRecoveryNewCount + ' assistants=' + $assistantCount + ' processed=' + $processedCount + ' candidates=' + $briefingMatches + ' selector=' + $selectorCount + ' articles=' + $articleCount + ' turns=' + $turnCount + ' visibility=' + $visibility + ' url=' + $pageUrl + ' stable=' + $script:HistoryRecoveryStableRounds + ' scrolls=' + $script:HistoryRecoveryScrolls)
 
     try {
         $pcb=$script:HistoryRecoveryProgressCallback
@@ -1442,9 +1542,13 @@ function Process-HistoryRecoveryBatch([object]$batch) {
         return $true
     }
 
+    if($seen -eq 0 -and $itemCount -eq 0 -and $script:HistoryRecoveryBatchMisses -ge 2 -and -not $script:HistoryRecoveryDomReloaded){
+        if(Repair-HistoryRecoveryDom){ return $false }
+    }
+
     $elapsed=0.0
     try{$elapsed=((Get-Date)-$script:HistoryRecoveryStartedAt).TotalSeconds}catch{}
-    if($elapsed -ge 6 -and $script:HistoryRecoveryStableRounds -ge 2 -and $script:HistoryRecoveryNoMoveRounds -ge 2){
+    if($seen -gt 0 -and $elapsed -ge 6 -and $script:HistoryRecoveryStableRounds -ge 2 -and $script:HistoryRecoveryNoMoveRounds -ge 2){
         Stop-HistoryRecovery 'confirmed-history-end'
         return $true
     }
@@ -1470,6 +1574,8 @@ function Process-HistoryRecoveryScroll([object]$scrollInfo) {
     }
     $script:HistoryRecoveryErrorCount=0
     $script:HistoryRecoveryPhase='batch'
+    $script:HistoryRecoveryNextActionAt=(Get-Date).AddMilliseconds(1200)
+    Set-HistoryRecoveryStatus ('이전 기록 로딩 대기 · DOM ' + $script:HistoryRecoveryLastDomCount + ' · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount)
 }
 
 function Start-HistoryRecovery {
@@ -1502,11 +1608,24 @@ function Start-HistoryRecovery {
     $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
     $script:HistoryRecoveryPhase='batch'
     $script:HistoryRecoveryErrorCount=0
+    $script:HistoryRecoveryNextActionAt=(Get-Date).AddMilliseconds(450)
+    $script:HistoryRecoveryDomReloaded=$false
+    $script:HistoryRecoveryLastDomCount=0
+    $script:HistoryRecoveryLastCandidateCount=0
 
     Set-HistoryRecoveryStatus ('준비 중 · 확인 0/' + $script:HistoryRecoveryTarget + ' · 신규 0')
 
     try {
         if($script:WebView2Ready -and $null -ne $script:WebView.CoreWebView2){
+            $current=''
+            try{$current=[string]$script:WebView.Source.AbsoluteUri}catch{}
+            $target=[string]$script:S.NonoUrl
+            if(-not [string]::IsNullOrWhiteSpace($target) -and (Is-ChatGptUrl $target) -and -not (Is-NonoTargetUrl $current)){
+                $script:WebView2Connected=$false
+                $script:WebView.CoreWebView2.Navigate($target)
+                $script:HistoryRecoveryNextActionAt=(Get-Date).AddMilliseconds(2800)
+                Log ('history recovery corrected target page current=' + $current + ' target=' + $target)
+            }
             [void]$script:WebView.CoreWebView2.ExecuteScriptAsync("try{if(window.__NONO_WV2_OBSERVER_V033__){window.__NONO_WV2_OBSERVER_V033__.disconnect();}}catch(e){}")
             Log 'history recovery paused live observer'
         }
@@ -1522,8 +1641,11 @@ function Start-HistoryRecovery {
 
             $elapsed=0.0
             try{$elapsed=((Get-Date)-$script:HistoryRecoveryStartedAt).TotalSeconds}catch{}
-            $maxSeconds=[Math]::Max(35,[Math]::Min(120,(20+([int]$script:HistoryRecoveryTarget*4))))
+            $maxSeconds=[Math]::Max(60,[Math]::Min(180,(30+([int]$script:HistoryRecoveryTarget*8))))
             if($elapsed -ge $maxSeconds){Stop-HistoryRecovery 'time-limit';return}
+
+            if($script:HistoryRecoveryNextActionAt -ne [datetime]::MinValue -and (Get-Date) -lt $script:HistoryRecoveryNextActionAt){return}
+            $script:HistoryRecoveryNextActionAt=[datetime]::MinValue
 
             if(-not $script:WebView2Connected){
                 $script:HistoryRecoveryConnectionMisses++

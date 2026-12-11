@@ -259,6 +259,9 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("NoMoveRounds -ge 2", body)
         self.assertIn("HistoryRecoveryScrolls -ge 40", body)
         self.assertIn("$timer.Interval=250", body)
+        self.assertIn("HistoryRecoveryNextActionAt", body)
+        self.assertIn("Repair-HistoryRecoveryDom", body)
+        self.assertIn("$seen -gt 0 -and $elapsed -ge 6", body)
         self.assertNotIn("Wait-AsyncTask $task", body)
         self.assertNotIn("if(-not $script:WebView2Connected){ return }", body)
 
@@ -291,6 +294,9 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$pendingSeconds -ge 8", SOURCE)
         self.assertIn("'읽는 중'", SOURCE)
         self.assertIn("'분석 완료'", SOURCE)
+        self.assertIn("'이전 기록 로딩 대기", SOURCE)
+        self.assertIn("DOM ' + $assistantCount", SOURCE)
+        self.assertIn("후보 ' + $briefingMatches", SOURCE)
         self.assertIn("이전 기록 탐색 ", SOURCE)
         self.assertIn("응답 재시도 ", SOURCE)
 
@@ -343,6 +349,18 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("function Show-TickerPoolPreview($Owner=$null)", SOURCE)
         self.assertIn("$poolPreview.Text='후보 미리보기'", SOURCE)
         self.assertIn("Show-TickerPoolPreview $dlg", SOURCE)
+
+    def test_recovery_uses_broader_dom_selectors_and_settle_delay(self):
+        recovery = re.search(r"function Get-HistoryRecoveryExtractScript.*?function Get-HistoryRecoveryBatch", SOURCE, re.S)
+        self.assertIsNotNone(recovery)
+        body = recovery.group(0)
+        self.assertIn('[data-turn="assistant"]', body)
+        self.assertIn('[data-author="assistant"]', body)
+        self.assertIn('[data-testid^="conversation-turn-"]', body)
+        self.assertIn("selectorCount:collected.primaryCount", body)
+        self.assertIn("visibility:(document.visibilityState||'')", body)
+        self.assertIn("HistoryRecoveryNextActionAt=(Get-Date).AddMilliseconds(1200)", SOURCE)
+        self.assertIn("function Repair-HistoryRecoveryDom", SOURCE)
 
     def test_recovery_no_longer_discards_markerless_briefings_in_javascript(self):
         recovery = re.search(r"function Get-HistoryRecoveryExtractScript.*?function Get-HistoryRecoveryBatch", SOURCE, re.S)
@@ -561,7 +579,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.40'", SOURCE)
+        self.assertIn("Trace 'START 1.4.41'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -836,7 +854,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.40'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.41'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
