@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.43'
-$script:AppVersion='1.4.43'
+Trace 'START 1.4.44'
+$script:AppVersion='1.4.44'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -574,6 +574,9 @@ $script:HistoryRecoveryNextActionAt = [datetime]::MinValue
 $script:HistoryRecoveryDomReloaded = $false
 $script:HistoryRecoveryLastDomCount = 0
 $script:HistoryRecoveryLastCandidateCount = 0
+$script:HistoryRecoveryPumpBusy = $false
+$script:HistoryRecoveryPumpCount = 0
+$script:HistoryRecoveryLastPumpAt = [datetime]::MinValue
 $script:LastHistoryCleanupAt = [datetime]::MinValue
 $script:TickerMiniForm = $null
 $script:TickerMiniBrowser = $null
@@ -1344,6 +1347,7 @@ function Stop-HistoryRecovery([string]$Reason='done') {
     $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
     $script:HistoryRecoveryPhase='Idle'
     $script:HistoryRecoveryNextActionAt=[datetime]::MinValue
+    $script:HistoryRecoveryPumpBusy=$false
 
     $seen=[int]$script:HistoryRecoverySeen.Count
     $newCount=[int]$script:HistoryRecoveryNewCount
@@ -1425,6 +1429,7 @@ function Start-HistoryRecoveryAsyncRequest([string]$Kind) {
             return
         }
 
+        Set-HistoryRecoveryStatus ('읽기 요청 준비 · 펌프 ' + $script:HistoryRecoveryPumpCount + ' · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
         $js=if($Kind -eq 'scroll'){Get-HistoryRecoveryScrollScript}else{Get-HistoryRecoveryExtractScript $script:HistoryRecoveryTarget}
         $script:HistoryRecoveryPendingTask=$script:WebView.CoreWebView2.ExecuteScriptAsync($js)
         $script:HistoryRecoveryPendingKind=$Kind
@@ -1617,6 +1622,112 @@ function Process-HistoryRecoveryScroll([object]$scrollInfo) {
     Set-HistoryRecoveryStatus ('이전 기록 로딩 대기 · DOM ' + $script:HistoryRecoveryLastDomCount + ' · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount)
 }
 
+function Invoke-HistoryRecoveryPump {
+    if(-not $script:HistoryRecoveryStarted){ return }
+    if($script:HistoryRecoveryPumpBusy){ return }
+
+    $script:HistoryRecoveryPumpBusy=$true
+    $script:HistoryRecoveryPumpCount++
+    $script:HistoryRecoveryLastPumpAt=Get-Date
+    try {
+        
+        try {
+        if(-not $script:HistoryRecoveryStarted){ return }
+        
+        $elapsed=0.0
+        try{$elapsed=((Get-Date)-$script:HistoryRecoveryStartedAt).TotalSeconds}catch{}
+        $maxSeconds=[Math]::Max(60,[Math]::Min(180,(30+([int]$script:HistoryRecoveryTarget*8))))
+        if($elapsed -ge $maxSeconds){Stop-HistoryRecovery 'time-limit';return}
+        
+        if($script:HistoryRecoveryNextActionAt -ne [datetime]::MinValue -and (Get-Date) -lt $script:HistoryRecoveryNextActionAt){return}
+        $script:HistoryRecoveryNextActionAt=[datetime]::MinValue
+        
+        if(-not $script:WebView2Connected){
+        if(Sync-HistoryRecoveryConnectionFromCurrentPage){
+        $script:HistoryRecoveryConnectionMisses=0
+        }else{
+        $script:HistoryRecoveryConnectionMisses++
+        if(($script:HistoryRecoveryConnectionMisses % 4) -eq 0){
+        $current=''
+        try{$current=[string]$script:WebView.Source.AbsoluteUri}catch{}
+        Set-HistoryRecoveryStatus ('연결 재확인 · 현재주소 확인 중 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
+        try{
+        $pcb=$script:HistoryRecoveryProgressCallback
+        if($null -ne $pcb){
+        & $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '연결 재확인' $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryLastCandidateCount 0 0 0 0 $current
+        }
+        }catch{}
+        Log ('history recovery connection wait miss=' + $script:HistoryRecoveryConnectionMisses + ' current=' + $current)
+        }
+        if($script:HistoryRecoveryConnectionMisses -ge 20){
+        Stop-HistoryRecovery 'connection-lost'
+        }
+        return
+        }
+        }else{
+        $script:HistoryRecoveryConnectionMisses=0
+        }
+        
+        if($null -ne $script:HistoryRecoveryPendingTask){
+        $task=$script:HistoryRecoveryPendingTask
+        $kind=[string]$script:HistoryRecoveryPendingKind
+        
+        if($task.IsCompleted){
+        $script:HistoryRecoveryPendingTask=$null
+        $script:HistoryRecoveryPendingKind=''
+        $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
+        try {
+        if($task.IsFaulted){throw $task.Exception.GetBaseException()}
+        if($task.IsCanceled){throw '비동기 작업 취소'}
+        $json=$task.GetAwaiter().GetResult()
+        if([string]::IsNullOrWhiteSpace([string]$json)){throw '빈 응답'}
+        $obj=$json | ConvertFrom-Json
+        $script:HistoryRecoveryErrorCount=0
+        if($kind -eq 'scroll'){Process-HistoryRecoveryScroll $obj}
+        else{[void](Process-HistoryRecoveryBatch $obj)}
+        } catch {
+        Log ('history recovery async result failed kind=' + $kind + ' ' + $_.Exception.Message)
+        $script:HistoryRecoveryErrorCount++
+        if($script:HistoryRecoveryErrorCount -ge 2){
+        Stop-HistoryRecovery ($kind + '-unavailable')
+        } else {
+        $script:HistoryRecoveryPhase=$kind
+        Set-HistoryRecoveryStatus ('응답 재시도 1/2 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
+        }
+        }
+        return
+        }
+        
+        $pendingSeconds=0.0
+        try{$pendingSeconds=((Get-Date)-$script:HistoryRecoveryPendingStartedAt).TotalSeconds}catch{}
+        if($pendingSeconds -ge 8){
+        Log ('history recovery async timeout kind=' + $kind)
+        $script:HistoryRecoveryPendingTask=$null
+        $script:HistoryRecoveryPendingKind=''
+        $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
+        $script:HistoryRecoveryErrorCount++
+        if($script:HistoryRecoveryErrorCount -ge 2){
+        Stop-HistoryRecovery ($kind + '-timeout')
+        } else {
+        $script:HistoryRecoveryPhase=$kind
+        Set-HistoryRecoveryStatus ('시간초과 재시도 1/2 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
+        }
+        }
+        return
+        }
+        
+        if($script:HistoryRecoveryPhase -eq 'scroll'){Start-HistoryRecoveryAsyncRequest 'scroll'}
+        else{$script:HistoryRecoveryPhase='batch';Start-HistoryRecoveryAsyncRequest 'batch'}
+        } catch {
+        Log ('history recovery tick failed: ' + $_.Exception.Message)
+        Stop-HistoryRecovery 'tick-error'
+        }
+    } finally {
+        $script:HistoryRecoveryPumpBusy=$false
+    }
+}
+
+
 function Start-HistoryRecovery {
     if($script:HistoryRecoveryStarted){ return }
     $script:HistoryRecoveryStarted=$true
@@ -1647,7 +1758,10 @@ function Start-HistoryRecovery {
     $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
     $script:HistoryRecoveryPhase='batch'
     $script:HistoryRecoveryErrorCount=0
-    $script:HistoryRecoveryNextActionAt=(Get-Date).AddMilliseconds(450)
+    $script:HistoryRecoveryPumpBusy=$false
+    $script:HistoryRecoveryPumpCount=0
+    $script:HistoryRecoveryLastPumpAt=[datetime]::MinValue
+    $script:HistoryRecoveryNextActionAt=[datetime]::MinValue
     $script:HistoryRecoveryDomReloaded=$false
     $script:HistoryRecoveryLastDomCount=0
     $script:HistoryRecoveryLastCandidateCount=0
@@ -1679,101 +1793,16 @@ function Start-HistoryRecovery {
     $script:HistoryRecoveryTimer=$timer
 
     $timer.Add_Tick({
-        try {
-            if(-not $script:HistoryRecoveryStarted){ return }
-
-            $elapsed=0.0
-            try{$elapsed=((Get-Date)-$script:HistoryRecoveryStartedAt).TotalSeconds}catch{}
-            $maxSeconds=[Math]::Max(60,[Math]::Min(180,(30+([int]$script:HistoryRecoveryTarget*8))))
-            if($elapsed -ge $maxSeconds){Stop-HistoryRecovery 'time-limit';return}
-
-            if($script:HistoryRecoveryNextActionAt -ne [datetime]::MinValue -and (Get-Date) -lt $script:HistoryRecoveryNextActionAt){return}
-            $script:HistoryRecoveryNextActionAt=[datetime]::MinValue
-
-            if(-not $script:WebView2Connected){
-                if(Sync-HistoryRecoveryConnectionFromCurrentPage){
-                    $script:HistoryRecoveryConnectionMisses=0
-                }else{
-                    $script:HistoryRecoveryConnectionMisses++
-                    if(($script:HistoryRecoveryConnectionMisses % 4) -eq 0){
-                        $current=''
-                        try{$current=[string]$script:WebView.Source.AbsoluteUri}catch{}
-                        Set-HistoryRecoveryStatus ('연결 재확인 · 현재주소 확인 중 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
-                        try{
-                            $pcb=$script:HistoryRecoveryProgressCallback
-                            if($null -ne $pcb){
-                                & $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '연결 재확인' $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryLastCandidateCount 0 0 0 0 $current
-                            }
-                        }catch{}
-                        Log ('history recovery connection wait miss=' + $script:HistoryRecoveryConnectionMisses + ' current=' + $current)
-                    }
-                    if($script:HistoryRecoveryConnectionMisses -ge 20){
-                        Stop-HistoryRecovery 'connection-lost'
-                    }
-                    return
-                }
-            }else{
-                $script:HistoryRecoveryConnectionMisses=0
-            }
-
-            if($null -ne $script:HistoryRecoveryPendingTask){
-                $task=$script:HistoryRecoveryPendingTask
-                $kind=[string]$script:HistoryRecoveryPendingKind
-
-                if($task.IsCompleted){
-                    $script:HistoryRecoveryPendingTask=$null
-                    $script:HistoryRecoveryPendingKind=''
-                    $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
-                    try {
-                        if($task.IsFaulted){throw $task.Exception.GetBaseException()}
-                        if($task.IsCanceled){throw '비동기 작업 취소'}
-                        $json=$task.GetAwaiter().GetResult()
-                        if([string]::IsNullOrWhiteSpace([string]$json)){throw '빈 응답'}
-                        $obj=$json | ConvertFrom-Json
-                        $script:HistoryRecoveryErrorCount=0
-                        if($kind -eq 'scroll'){Process-HistoryRecoveryScroll $obj}
-                        else{[void](Process-HistoryRecoveryBatch $obj)}
-                    } catch {
-                        Log ('history recovery async result failed kind=' + $kind + ' ' + $_.Exception.Message)
-                        $script:HistoryRecoveryErrorCount++
-                        if($script:HistoryRecoveryErrorCount -ge 2){
-                            Stop-HistoryRecovery ($kind + '-unavailable')
-                        } else {
-                            $script:HistoryRecoveryPhase=$kind
-                            Set-HistoryRecoveryStatus ('응답 재시도 1/2 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
-                        }
-                    }
-                    return
-                }
-
-                $pendingSeconds=0.0
-                try{$pendingSeconds=((Get-Date)-$script:HistoryRecoveryPendingStartedAt).TotalSeconds}catch{}
-                if($pendingSeconds -ge 8){
-                    Log ('history recovery async timeout kind=' + $kind)
-                    $script:HistoryRecoveryPendingTask=$null
-                    $script:HistoryRecoveryPendingKind=''
-                    $script:HistoryRecoveryPendingStartedAt=[datetime]::MinValue
-                    $script:HistoryRecoveryErrorCount++
-                    if($script:HistoryRecoveryErrorCount -ge 2){
-                        Stop-HistoryRecovery ($kind + '-timeout')
-                    } else {
-                        $script:HistoryRecoveryPhase=$kind
-                        Set-HistoryRecoveryStatus ('시간초과 재시도 1/2 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
-                    }
-                }
-                return
-            }
-
-            if($script:HistoryRecoveryPhase -eq 'scroll'){Start-HistoryRecoveryAsyncRequest 'scroll'}
-            else{$script:HistoryRecoveryPhase='batch';Start-HistoryRecoveryAsyncRequest 'batch'}
-        } catch {
-            Log ('history recovery tick failed: ' + $_.Exception.Message)
-            Stop-HistoryRecovery 'tick-error'
-        }
-    })
+        try { Invoke-HistoryRecoveryPump } catch { Log ('history recovery timer pump failed: ' + $_.Exception.Message) }
+    }))
 
     Log ('history recovery started target=' + $script:HistoryRecoveryTarget + ' async=1')
     $timer.Start()
+
+    # Immediate first pump: the board must leave "준비 중" without waiting for
+    # a separate WinForms Timer message. The app's main timer also pumps as a
+    # fallback while recovery is active.
+    try { Invoke-HistoryRecoveryPump } catch { Log ('history recovery immediate pump failed: ' + $_.Exception.Message) }
 }
 
 function Get-WebViewExtractScript {
@@ -9560,6 +9589,13 @@ $Timer.Add_Tick({
     Apply-CleanLoginProfileIfReady
     Check-LoginHelperFailure
     Update-Connection
+
+    # Recovery safety-net: this already-proven main UI timer keeps the recovery
+    # state machine moving even if the short-lived 250 ms recovery timer misses
+    # its Tick while a modal history window is active.
+    try {
+        if($script:HistoryRecoveryStarted){ Invoke-HistoryRecoveryPump }
+    } catch { Log ('history recovery main-timer pump failed: ' + $_.Exception.Message) }
 
     # MutationObserver is the fast path. The cheap heartbeat proves the observer
     # is alive; full DOM extraction runs only after the heartbeat becomes stale.
