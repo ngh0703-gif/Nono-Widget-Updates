@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.42'
-$script:AppVersion='1.4.42'
+Trace 'START 1.4.43'
+$script:AppVersion='1.4.43'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -1380,6 +1380,41 @@ function Stop-HistoryRecovery([string]$Reason='done') {
 }
 
 
+function Sync-HistoryRecoveryConnectionFromCurrentPage {
+    try {
+        if(-not $script:WebView2Ready -or $null -eq $script:WebView -or $null -eq $script:WebView.CoreWebView2){ return $false }
+
+        $current=''
+        try{$current=[string]$script:WebView.Source.AbsoluteUri}catch{}
+        if([string]::IsNullOrWhiteSpace($current)){ return $false }
+
+        if(Is-NonoTargetUrl $current){
+            if(-not $script:WebView2Connected){
+                $script:WebView2Connected=$true
+                $script:WebView2AuthRequired=$false
+                Log ('history recovery repaired connected flag from current target URL: ' + $current)
+            }
+            return $true
+        }
+
+        $target=[string]$script:S.NonoUrl
+        if(-not [string]::IsNullOrWhiteSpace($target) -and (Is-ChatGptUrl $target)){
+            $script:WebView2Connected=$false
+            $script:WebView.CoreWebView2.Navigate($target)
+            $script:HistoryRecoveryNextActionAt=(Get-Date).AddMilliseconds(2800)
+            Set-HistoryRecoveryStatus ('노노 채팅으로 이동 중 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount)
+            Log ('history recovery navigated to saved Nono URL current=' + $current + ' target=' + $target)
+            return $false
+        }
+
+        return $false
+    } catch {
+        Log ('history recovery connection sync failed: '+$_.Exception.Message)
+        return $false
+    }
+}
+
+
 function Start-HistoryRecoveryAsyncRequest([string]$Kind) {
     if(-not $script:HistoryRecoveryStarted){ return }
     if($null -ne $script:HistoryRecoveryPendingTask){ return }
@@ -1629,6 +1664,10 @@ function Start-HistoryRecovery {
                 $script:WebView.CoreWebView2.Navigate($target)
                 $script:HistoryRecoveryNextActionAt=(Get-Date).AddMilliseconds(2800)
                 Log ('history recovery corrected target page current=' + $current + ' target=' + $target)
+            }elseif(Is-NonoTargetUrl $current){
+                $script:WebView2Connected=$true
+                $script:WebView2AuthRequired=$false
+                Log ('history recovery start repaired connected flag from target URL: ' + $current)
             }
             [void]$script:WebView.CoreWebView2.ExecuteScriptAsync("try{if(window.__NONO_WV2_OBSERVER_V033__){window.__NONO_WV2_OBSERVER_V033__.disconnect();}}catch(e){}")
             Log 'history recovery paused live observer'
@@ -1652,14 +1691,30 @@ function Start-HistoryRecovery {
             $script:HistoryRecoveryNextActionAt=[datetime]::MinValue
 
             if(-not $script:WebView2Connected){
-                $script:HistoryRecoveryConnectionMisses++
-                if(($script:HistoryRecoveryConnectionMisses % 4) -eq 0){
-                    Set-HistoryRecoveryStatus ('연결 재확인 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
+                if(Sync-HistoryRecoveryConnectionFromCurrentPage){
+                    $script:HistoryRecoveryConnectionMisses=0
+                }else{
+                    $script:HistoryRecoveryConnectionMisses++
+                    if(($script:HistoryRecoveryConnectionMisses % 4) -eq 0){
+                        $current=''
+                        try{$current=[string]$script:WebView.Source.AbsoluteUri}catch{}
+                        Set-HistoryRecoveryStatus ('연결 재확인 · 현재주소 확인 중 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
+                        try{
+                            $pcb=$script:HistoryRecoveryProgressCallback
+                            if($null -ne $pcb){
+                                & $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '연결 재확인' $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryLastCandidateCount 0 0 0 0 $current
+                            }
+                        }catch{}
+                        Log ('history recovery connection wait miss=' + $script:HistoryRecoveryConnectionMisses + ' current=' + $current)
+                    }
+                    if($script:HistoryRecoveryConnectionMisses -ge 20){
+                        Stop-HistoryRecovery 'connection-lost'
+                    }
+                    return
                 }
-                if($script:HistoryRecoveryConnectionMisses -ge 12){Stop-HistoryRecovery 'connection-lost'}
-                return
+            }else{
+                $script:HistoryRecoveryConnectionMisses=0
             }
-            $script:HistoryRecoveryConnectionMisses=0
 
             if($null -ne $script:HistoryRecoveryPendingTask){
                 $task=$script:HistoryRecoveryPendingTask

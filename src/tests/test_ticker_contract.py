@@ -244,6 +244,15 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("$pieces.Count -ge 4 -and $marked -ge 4", SOURCE)
         self.assertNotIn("$pieces.Count -ge 3 -and $marked -ge 3", SOURCE)
 
+    def test_recovery_repairs_stale_connected_flag_from_current_target_url(self):
+        self.assertIn("function Sync-HistoryRecoveryConnectionFromCurrentPage", SOURCE)
+        self.assertIn("if(Is-NonoTargetUrl $current)", SOURCE)
+        self.assertIn("$script:WebView2Connected=$true", SOURCE)
+        self.assertIn("history recovery repaired connected flag from current target URL", SOURCE)
+        self.assertIn("Sync-HistoryRecoveryConnectionFromCurrentPage", SOURCE)
+        self.assertIn("history recovery connection wait miss=", SOURCE)
+        self.assertIn("'연결 재확인'", SOURCE)
+
     def test_recovery_watchdog_prevents_infinite_busy_state(self):
         recovery = re.search(r"function Start-HistoryRecovery.*?function Get-WebViewExtractScript", SOURCE, re.S)
         self.assertIsNotNone(recovery)
@@ -586,7 +595,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.42'", SOURCE)
+        self.assertIn("Trace 'START 1.4.43'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -861,7 +870,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.42'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.43'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
