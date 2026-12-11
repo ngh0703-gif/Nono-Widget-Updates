@@ -244,6 +244,16 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("$pieces.Count -ge 4 -and $marked -ge 4", SOURCE)
         self.assertNotIn("$pieces.Count -ge 3 -and $marked -ge 3", SOURCE)
 
+    def test_recovery_never_disconnects_live_observer(self):
+        start = re.search(r"function Start-HistoryRecovery.*?function Get-WebViewExtractScript", SOURCE, re.S)
+        self.assertIsNotNone(start)
+        body = start.group(0)
+        self.assertNotIn("__NONO_WV2_OBSERVER_V033__.disconnect", body)
+        self.assertIn("history recovery keeps live observer active; recovery payloads are gated", body)
+        self.assertIn("WebView2 auto payload suppressed during history recovery", SOURCE)
+        self.assertIn("-and -not $script:HistoryRecoveryStarted", SOURCE)
+        self.assertIn("history recovery stop reasserted live observer", SOURCE)
+
     def test_recovery_has_immediate_and_main_timer_pump_fallback(self):
         self.assertIn("function Invoke-HistoryRecoveryPump", SOURCE)
         self.assertIn("$script:HistoryRecoveryPumpBusy", SOURCE)
@@ -604,7 +614,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.44'", SOURCE)
+        self.assertIn("Trace 'START 1.4.45'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -879,7 +889,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.44'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.45'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

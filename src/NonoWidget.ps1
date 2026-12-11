@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.44'
-$script:AppVersion='1.4.44'
+Trace 'START 1.4.45'
+$script:AppVersion='1.4.45'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -1371,6 +1371,7 @@ function Stop-HistoryRecovery([string]$Reason='done') {
                 $js="(() => { const n=document.querySelectorAll('[data-message-author-role=`"assistant`"]'); if(n.length){n[n.length-1].scrollIntoView({block:`"end`",behavior:`"auto`"}); return true;} return false; })()"
                 [void]$script:WebView.CoreWebView2.ExecuteScriptAsync($js)
                 Install-WebViewObserver
+                Log 'history recovery stop reasserted live observer'
             }
         } catch {}
 
@@ -1801,8 +1802,11 @@ function Start-HistoryRecovery {
                 $script:WebView2AuthRequired=$false
                 Log ('history recovery start repaired connected flag from target URL: ' + $current)
             }
-            [void]$script:WebView.CoreWebView2.ExecuteScriptAsync("try{if(window.__NONO_WV2_OBSERVER_V033__){window.__NONO_WV2_OBSERVER_V033__.disconnect();}}catch(e){}")
-            Log 'history recovery paused live observer'
+            # Keep the live observer installed during recovery. Recovery may scroll
+            # old DOM into view, so WebMessageReceived suppresses those payloads
+            # while HistoryRecoveryStarted is true. This prevents a failed/stuck
+            # recovery from killing all future live captures.
+            Log 'history recovery keeps live observer active; recovery payloads are gated'
         }
     } catch {}
 
@@ -2837,6 +2841,9 @@ function Start-WebViewBaselineRetry {
             if(-not $script:WebView2Connected){
                 return
             }
+            if($script:HistoryRecoveryStarted){
+                return
+            }
 
             $script:WebViewBaselineAttempts++
             $got=Read-WebViewLatest $false
@@ -2860,7 +2867,7 @@ function Start-WebViewBaselineRetry {
 
     # Also make one immediate attempt, then let the timer handle delayed DOM.
     try {
-        if(Read-WebViewLatest $false){
+        if(-not $script:HistoryRecoveryStarted -and (Read-WebViewLatest $false)){
             $script:WebView2BaselineReady=$true
             Set-Unread $false
             Log 'WebView2 baseline captured immediately'
@@ -3079,6 +3086,12 @@ function Initialize-WebView2Bridge([bool]$ShowWindow=$false) {
                 if([string]$msg.type -eq 'latest' -and -not [string]::IsNullOrWhiteSpace([string]$msg.text)){
                     $script:WebViewLastObserverAt=Get-Date
                     $script:WebViewObserverHeartbeatAt=Get-Date
+
+                    if($script:HistoryRecoveryStarted){
+                        Log ('WebView2 auto payload suppressed during history recovery length=' + ([string]$msg.text).Length)
+                        return
+                    }
+
                     $allow=$script:WebView2BaselineReady
                     $summary=@()
                     try { $summary=@($msg.summary) } catch {}
@@ -9624,7 +9637,7 @@ $Timer.Add_Tick({
         $heartbeatAge=if($script:WebViewObserverHeartbeatAt -eq [datetime]::MinValue){999999}else{($now-$script:WebViewObserverHeartbeatAt).TotalSeconds}
         $watchdogAge=if($script:LastWebViewWatchdogAt -eq [datetime]::MinValue){999999}else{($now-$script:LastWebViewWatchdogAt).TotalSeconds}
         $needsWatchdog=(-not $script:WebViewObserverInstalled -or $heartbeatAge -gt 100)
-        if($needsWatchdog -and $watchdogAge -ge 45 -and $script:WebView2Ready -and $script:WebView2BaselineReady -and -not $script:WebViewReadBusy){
+        if($needsWatchdog -and $watchdogAge -ge 45 -and $script:WebView2Ready -and $script:WebView2BaselineReady -and -not $script:WebViewReadBusy -and -not $script:HistoryRecoveryStarted){
             $script:LastWebViewWatchdogAt=$now
             $target=$false
             try{$target=Is-NonoTargetUrl ([string]$script:WebView.Source.AbsoluteUri)}catch{}
