@@ -199,7 +199,7 @@ if($sourceText -notmatch 'HistoryRecoveryConnectionMisses'){throw 'Recovery conn
 if($sourceText -notmatch "Stop-HistoryRecovery 'connection-lost'"){throw 'Recovery connection-lost exit missing'}
 if($sourceText -notmatch 'HistoryRecoveryPendingTask'){throw 'Recovery async pending-task state missing'}
 if($sourceText -notmatch 'function Repair-HistoryRecoveryDom' -or $sourceText -notmatch 'HistoryRecoveryNextActionAt' -or $sourceText -notmatch '이전 기록 로딩 대기'){throw 'Recovery DOM repair/settle contract missing'}
-if($sourceText -notmatch 'DOM 0 · 후보 0 · 확인 0/' -or $sourceText -notmatch "'DOM '\+\$domCount\+' · 후보 '\+\$candidateCount"){throw 'Recovery visible DOM/candidate diagnostics missing'}
+if(-not $sourceText.Contains('DOM 0 · 후보 0 · 확인 0/') -or -not $sourceText.Contains("$" + "count.Text=('DOM '+$" + "domCount+' · 후보 '+$" + "candidateCount+' · 확인 '+$" + "seen+'/'+$" + "target+' · 신규 '+$" + "newCount+$" + "suffix)")){throw 'Recovery visible DOM/candidate diagnostics missing'}
 if($sourceText -notmatch 'data-turn="assistant"' -or $sourceText -notmatch 'conversation-turn-'){throw 'Recovery broadened DOM selector contract missing'}
 if($sourceText -notmatch "Stop-HistoryRecovery 'time-limit'"){throw 'Recovery hard time limit missing'}
 if($sourceText -notmatch 'HistoryRecoveryProgressCallback'){throw 'Recovery progress callback missing'}
