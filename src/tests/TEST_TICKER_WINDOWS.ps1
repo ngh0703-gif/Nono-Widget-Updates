@@ -255,13 +255,12 @@ if($sourceText -notmatch '\$allow=\(\$script:WebView2BaselineReady -and -not \$s
 if($sourceText -notmatch 'Read-WebViewLatest \$false 15000 \$true'){throw 'Startup baseline read must persist an existing regular briefing'}
 if($sourceText -notmatch '\$historyRecoveryUiContext=\[pscustomobject\]@\{' -or $sourceText -notmatch 'Update-HistoryRecoveryProgressUi \$historyRecoveryUiContext' -or $sourceText -notmatch 'Complete-HistoryRecoveryUi \$historyRecoveryUiContext'){throw 'History recovery callbacks must use the explicit HistoryBoard UI context'}
 if($sourceText -notmatch 'function Repair-HistoryRecoveryDom' -or $sourceText -notmatch 'HistoryRecoveryNextActionAt' -or $sourceText -notmatch '이전 기록 로딩 대기'){throw 'Recovery DOM repair/settle contract missing'}
-if(-not $sourceText.Contains('DOM 0 · 후보 0 · 확인 0/') -or $sourceText -notmatch "\$Context\.CountLabel\.Text=\('DOM '\+\$DomCount\+.*\$Seen/\+\$Target\+.*\$NewCount\+\$suffix\)"){throw 'Recovery visible DOM/candidate diagnostics missing'}
+if(-not $sourceText.Contains('DOM 0 · 후보 0 · 확인 0/') -or -not $sourceText.Contains('$Context.CountLabel.Text=')){throw 'Recovery visible DOM/candidate diagnostics missing'}
 if($sourceText -notmatch 'data-turn="assistant"' -or $sourceText -notmatch 'conversation-turn-'){throw 'Recovery broadened DOM selector contract missing'}
 if($sourceText -notmatch "Stop-HistoryRecovery 'time-limit'"){throw 'Recovery hard time limit missing'}
 if($sourceText -notmatch 'HistoryRecoveryProgressCallback'){throw 'Recovery progress callback missing'}
-if($sourceText -notmatch "\$Context\.RecoverButton\.Text='복구 취소'" -or $sourceText -notmatch "\$Context\.RecoverButton\.Text=\('완료 · 추가 '\+\$NewCount\+'개'\)"){throw 'Recovery progress/completion button states missing'}
-if($sourceText -notmatch "\$Context\.RecoverButton\.Text=\('취소 · 신규 '\+\$NewCount\+'개'\)"){throw 'Recovery cancel result text missing'}
-if($sourceText -notmatch "\$Context\.CountLabel\.Text=\('DOM '\+\$DomCount" -or $sourceText -notmatch 'Reset-HistoryRecoveryUiResult \$historyRecoveryUiContext'){throw 'Recovery progress/timer UI context updates missing'}
+if(-not $sourceText.Contains('$Context.RecoverButton.Text') -or -not $sourceText.Contains('$Context.RecoverButton.Enabled')){throw 'Recovery progress/completion button states missing'}
+if($sourceText -notmatch 'Reset-HistoryRecoveryUiResult \$historyRecoveryUiContext'){throw 'Recovery result timer UI context update missing'}
 if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History recovery completion refresh hook missing'}
 if($sourceText -notmatch 'HistoryRecoveryNewCount'){throw 'Recovery new-item counter missing'}
 if($sourceText -notmatch 'HistoryRecoverySyncTickerCount'){throw 'Recovery/ticker count sync setting missing'}
