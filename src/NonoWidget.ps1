@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.46'
-$script:AppVersion='1.4.46'
+Trace 'START 1.4.47'
+$script:AppVersion='1.4.47'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -562,6 +562,7 @@ $script:HistoryRecoveryLastScrollClicked = ''
 $script:HistoryRecoveryTarget = 1
 $script:HistoryRecoveryCompletionCallback = $null
 $script:HistoryRecoveryProgressCallback = $null
+$script:HistoryRecoveryCallbackOwner = $null
 $script:HistoryRecoveryConnectionMisses = 0
 $script:HistoryRecoveryBatchMisses = 0
 $script:HistoryRecoveryStartedAt = [datetime]::MinValue
@@ -953,10 +954,63 @@ function Set-HistoryRecoveryStatus([string]$Text) {
     $script:HistoryRecoveryStatusText=[string]$Text
     try {
         $lbl=$script:HistoryRecoveryStatusLabel
-        if($null -ne $lbl -and -not $lbl.IsDisposed){
-            $lbl.Text=[string]$Text
+        if($null -ne $lbl -and -not $lbl.IsDisposed -and -not $lbl.Disposing){
+            if($lbl.InvokeRequired){
+                Log ('history recovery status UI dispatch queued thread=' + [System.Threading.Thread]::CurrentThread.ManagedThreadId)
+                $apply={param($control,$value) try{if(-not $control.IsDisposed){$control.Text=[string]$value}}catch{Log ('history recovery status UI update failed: '+$_.Exception.ToString())}}.GetNewClosure()
+                $dispatch={& $apply $lbl $Text}.GetNewClosure()
+                $action=[System.Action]$dispatch
+                [void]$lbl.BeginInvoke($action)
+            }else{
+                $lbl.Text=[string]$Text
+            }
         }
-    } catch {}
+    } catch {Log ('history recovery status UI dispatch failed: '+$_.Exception.ToString())}
+}
+
+function Invoke-HistoryRecoveryCallback([string]$Kind,[scriptblock]$Callback,[object[]]$Arguments) {
+    if($null -eq $Callback){return $false}
+    $owner=$script:HistoryRecoveryCallbackOwner
+    $threadId=[System.Threading.Thread]::CurrentThread.ManagedThreadId
+    $invokeRequired=$false
+    $ownerState='none'
+    try{
+        if($null -ne $owner){
+            if($owner.IsDisposed -or $owner.Disposing){$ownerState='disposed'}
+            else{$ownerState='alive';$invokeRequired=[bool]$owner.InvokeRequired}
+        }
+    }catch{$ownerState='check-error';Log ('history recovery '+$Kind+' callback owner check failed: '+$_.Exception.ToString())}
+    Log ('history recovery '+$Kind+' callback dispatch thread='+$threadId+' invokeRequired='+$invokeRequired+' owner='+$ownerState)
+
+    $run={
+        param($callback,$callbackArguments,$callbackKind)
+        try{
+            & $callback @callbackArguments
+            Log ('history recovery '+$callbackKind+' callback executed thread='+[System.Threading.Thread]::CurrentThread.ManagedThreadId)
+        }catch{
+            Log ('history recovery '+$callbackKind+' callback failed: '+$_.Exception.ToString())
+        }
+    }.GetNewClosure()
+
+    if($invokeRequired){
+        try{
+            $dispatch={& $run $Callback $Arguments $Kind}.GetNewClosure()
+            $action=[System.Action]$dispatch
+            [void]$owner.BeginInvoke($action)
+            Log ('history recovery '+$Kind+' callback queued on UI thread')
+            return $true
+        }catch{
+            Log ('history recovery '+$Kind+' callback UI dispatch failed: '+$_.Exception.ToString())
+            return $false
+        }
+    }
+
+    if($ownerState -eq 'disposed'){
+        Log ('history recovery '+$Kind+' callback skipped; UI owner is disposed')
+        return $false
+    }
+    & $run $Callback $Arguments $Kind
+    return $true
 }
 
 function Get-HistoryRecoveryExtractScript([int]$Limit) {
@@ -1029,19 +1083,43 @@ function Get-HistoryRecoveryExtractScript([int]$Limit) {
     }
     return lines.map(x=>x.replace(/\[([^\]]+)\]\(https?:\/\/[^\)]+\)/gu,'$1').replace(/\*\*([^*]+)\*\*/gu,'$1').replace(/\*([^*]+)\*/gu,'$1').replace(/^[•\-]\s*/u,'').trim()).filter(Boolean).slice(0,5);
   }
+  function isMessageTime(value){
+    const s=(value||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();
+    if(!s || s.length>80)return false;
+    return /^(?:(?:오늘|어제|그제|그저께)\s*)?(?:\d{4}\s*년\s*)?(?:\d{1,2}\s*월\s*)?(?:\d{1,2}\s*일\s*)?(?:오전|오후)?\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?$/i.test(s);
+  }
   function timestamp(node){
     try{
-      let p=node;
-      for(let i=0;i<6 && p;i++,p=p.parentElement){
-        if(!p.querySelectorAll)continue;
-        const times=Array.from(p.querySelectorAll('time[datetime]'));
-        for(const t of times){
-          if(node.contains(t))continue;
-          const md=t.closest && t.closest('.markdown,[class*="markdown"]');
-          if(md)continue;
-          const v=t.getAttribute('datetime');
-          if(v)return v;
+      const host=(node.closest && node.closest('[data-message-id]'))||node;
+      const attrNames=['data-created-at','data-timestamp','data-time','datetime'];
+      for(const p of [node,host]){
+        if(!p || !p.getAttribute)continue;
+        for(const name of attrNames){
+          const value=p.getAttribute(name)||'';
+          if(/^\d{4}-\d{2}-\d{2}(?:T|\s)/.test(value))return value;
         }
+      }
+      const times=Array.from(host.querySelectorAll('time[datetime],time'));
+      for(const t of times){
+        const article=t.closest && t.closest('article');
+        if(article && article!==host && article!==node)continue;
+        const md=t.closest && t.closest('.markdown,[class*="markdown"]');
+        if(md)continue;
+        const value=t.getAttribute('datetime')||t.dateTime||'';
+        if(/^\d{4}-\d{2}-\d{2}(?:T|\s)/.test(value))return value;
+        const label=(t.innerText||t.textContent||'').trim();
+        if(isMessageTime(label))return label;
+      }
+      let branch=node;
+      for(let depth=0;depth<6 && branch;depth++){
+        const parent=branch.parentElement;
+        if(!parent)break;
+        let sibling=branch.previousElementSibling;
+        for(let i=0;i<2 && sibling;i++,sibling=sibling.previousElementSibling){
+          const label=(sibling.getAttribute('aria-label')||sibling.getAttribute('title')||sibling.innerText||sibling.textContent||'').trim();
+          if(isMessageTime(label))return label;
+        }
+        branch=parent;
       }
     }catch(e){}
     return '';
@@ -1331,6 +1409,17 @@ function Get-HistoryRecoveryTargetCount {
     return [Math]::Max(1,[Math]::Min(50,$n))
 }
 
+function Get-HistoryRecoveryCandidateKey([string]$Raw,[string]$MessageId='',[string]$ConversationId='',[string]$MessageTimestamp='') {
+    if(-not [string]::IsNullOrWhiteSpace($MessageId)){
+        return ('message|'+$ConversationId+'|'+$MessageId)
+    }
+    $stamp=Convert-NonoMessageTimestamp $MessageTimestamp (Get-Date) ([datetime]::MinValue)
+    if($stamp -gt [datetime]'2000-01-01'){
+        return ('time|'+$ConversationId+'|'+$stamp.ToString('yyyyMMddTHHmmss')+'|'+(Get-NonoHash $Raw))
+    }
+    return ('content|'+$ConversationId+'|'+(Get-NonoHash $Raw))
+}
+
 
 function Stop-HistoryRecovery([string]$Reason='done') {
     try {
@@ -1378,9 +1467,10 @@ function Stop-HistoryRecovery([string]$Reason='done') {
         try{
             $cb=$script:HistoryRecoveryCompletionCallback
             $script:HistoryRecoveryCompletionCallback=$null
-            if($null -ne $cb){& $cb $Reason $seen $runTarget $newCount}
-        }catch{Log ('history recovery completion callback failed: '+$_.Exception.Message)}
+            if($null -ne $cb){[void](Invoke-HistoryRecoveryCallback 'completion' $cb @($Reason,$seen,$runTarget,$newCount))}
+        }catch{Log ('history recovery completion callback dispatch failed: '+$_.Exception.ToString())}
         $script:HistoryRecoveryProgressCallback=$null
+        $script:HistoryRecoveryCallbackOwner=$null
     }
 }
 
@@ -1440,10 +1530,8 @@ function Start-HistoryRecoveryAsyncRequest([string]$Kind) {
         Set-HistoryRecoveryStatus ($stage + ' · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount)
         try {
             $pcb=$script:HistoryRecoveryProgressCallback
-            if($null -ne $pcb){
-                & $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount $stage $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryLastCandidateCount 0 0 0 0 ''
-            }
-        } catch {}
+            if($null -ne $pcb){[void](Invoke-HistoryRecoveryCallback 'progress' $pcb @($script:HistoryRecoverySeen.Count,$script:HistoryRecoveryTarget,$script:HistoryRecoveryLastDomCount,$script:HistoryRecoveryScrolls,$script:HistoryRecoveryNewCount,$stage,$script:HistoryRecoveryLastDomCount,$script:HistoryRecoveryLastCandidateCount,0,0,0,0,''))}
+        } catch {Log ('history recovery progress callback dispatch failed: '+$_.Exception.ToString())}
     } catch {
         Log ('history recovery async request failed kind=' + $Kind + ' ' + $_.Exception.Message)
         $script:HistoryRecoveryPendingTask=$null
@@ -1501,9 +1589,9 @@ function Process-HistoryRecoveryBatch([object]$batch) {
     $batchItems=@($batch.items)
     $itemCount=[int]$batchItems.Count
     $briefingMatches=0
+    $candidates=New-Object 'System.Collections.Generic.List[object]'
 
     foreach($item in $batchItems){
-        if(-not $script:HistoryRecoveryStarted){ return $false }
         $raw=[string]$item.text
         if([string]::IsNullOrWhiteSpace($raw)){ continue }
 
@@ -1511,28 +1599,47 @@ function Process-HistoryRecoveryBatch([object]$batch) {
         try{$sum=@($item.summary)}catch{}
         if(-not (Test-NonoBriefingContent $raw $sum)){ continue }
         $briefingMatches++
+        $stamp='';$mid='';$cid=''
+        try{$stamp=[string]$item.timestamp}catch{}
+        try{$mid=[string]$item.messageId}catch{}
+        try{$cid=[string]$item.conversationId}catch{}
+        $key=Get-HistoryRecoveryCandidateKey $raw $mid $cid $stamp
+        $candidates.Add([pscustomobject]@{Raw=$raw;Summary=$sum;Timestamp=$stamp;MessageId=$mid;ConversationId=$cid;Key=$key})
+    }
 
-        $h=Get-NonoHash $raw
-        if(-not $script:HistoryRecoverySeen.ContainsKey($h)){
-            $script:HistoryRecoverySeen[$h]=$true
-            $stamp=$null;$mid='';$cid=''
-            try{$stamp=$item.timestamp}catch{}
-            try{$mid=[string]$item.messageId}catch{}
-            try{$cid=[string]$item.conversationId}catch{}
+    # DOM order is oldest to newest (latestPayload uses the final assistant
+    # node). Verify only the newest unseen candidates needed to fill recent-N.
+    $targetCount=[int]$script:HistoryRecoveryTarget
+    $verifiedCount=[int]$script:HistoryRecoverySeen.Count
+    $remaining=[Math]::Max(0,($targetCount-$verifiedCount))
+    $selected=New-Object 'System.Collections.Generic.List[object]'
+    for($i=$candidates.Count-1;$i -ge 0 -and $selected.Count -lt $remaining;$i--){
+        $candidate=$candidates[$i]
+        if(-not $script:HistoryRecoverySeen.ContainsKey([string]$candidate.Key)){$selected.Add($candidate)}
+    }
 
-            $captureStamp=[object](Get-Date)
-            if($null -ne $stamp -and -not [string]::IsNullOrWhiteSpace([string]$stamp)){$captureStamp=$stamp}
-            $savedPath=Save-HistoryEntry $raw $sum 'Startup-Recovery' ([string]$script:S.NonoUrl) $captureStamp $mid $cid ([string]$stamp)
-
-            if(-not [string]::IsNullOrWhiteSpace([string]$savedPath)){
-                try {
-                    $savedKey=[IO.Path]::GetFullPath([string]$savedPath).ToLowerInvariant()
-                    if(-not $script:HistoryRecoveryExistingPaths.ContainsKey($savedKey)){
-                        $script:HistoryRecoveryExistingPaths[$savedKey]=$true
-                        $script:HistoryRecoveryNewCount++
-                    }
-                } catch {}
-            }
+    $selectedCount=[int]$selected.Count
+    $verifiedThisBatch=0
+    foreach($candidate in $selected){
+        if(-not $script:HistoryRecoveryStarted){ return $false }
+        $captureStamp=[object](Get-Date)
+        $savedPath=Save-HistoryEntry ([string]$candidate.Raw) @($candidate.Summary) 'Startup-Recovery' ([string]$script:S.NonoUrl) $captureStamp ([string]$candidate.MessageId) ([string]$candidate.ConversationId) ([string]$candidate.Timestamp)
+        if(-not [string]::IsNullOrWhiteSpace([string]$savedPath) -and (Test-Path -LiteralPath ([string]$savedPath))){
+            $candidateKey=[string]$candidate.Key
+            $script:HistoryRecoverySeen[$candidateKey]=$true
+            $verifiedThisBatch++
+            try {
+                $savedKey=[IO.Path]::GetFullPath([string]$savedPath).ToLowerInvariant()
+                if(-not $script:HistoryRecoveryExistingPaths.ContainsKey($savedKey)){
+                    $script:HistoryRecoveryExistingPaths[$savedKey]=$true
+                    $script:HistoryRecoveryNewCount++
+                    Log ('history recovery candidate verified result=new key='+[string]$candidate.Key+' timestamp='+[string]$candidate.Timestamp+' path='+[IO.Path]::GetFileName([string]$savedPath))
+                }else{
+                    Log ('history recovery candidate verified result=existing key='+[string]$candidate.Key+' timestamp='+[string]$candidate.Timestamp+' path='+[IO.Path]::GetFileName([string]$savedPath))
+                }
+            } catch {Log ('history recovery verified path accounting failed: '+$_.Exception.ToString())}
+        }else{
+            Log ('history recovery candidate save unresolved key='+[string]$candidate.Key+' timestamp='+[string]$candidate.Timestamp)
         }
     }
 
@@ -1571,12 +1678,12 @@ function Process-HistoryRecoveryBatch([object]$batch) {
     }
 
     Set-HistoryRecoveryStatus ('분석 완료 · DOM ' + $assistantCount + ' · 후보 ' + $briefingMatches + ' · 확인 ' + $seen + '/' + $script:HistoryRecoveryTarget + ' · 신규 ' + $script:HistoryRecoveryNewCount + ' · 탐색 ' + $script:HistoryRecoveryScrolls + '회')
-    Log ('history recovery progress seen=' + $seen + '/' + $script:HistoryRecoveryTarget + ' new=' + $script:HistoryRecoveryNewCount + ' assistants=' + $assistantCount + ' processed=' + $processedCount + ' candidates=' + $briefingMatches + ' selector=' + $selectorCount + ' articles=' + $articleCount + ' turns=' + $turnCount + ' visibility=' + $visibility + ' url=' + $pageUrl + ' stable=' + $script:HistoryRecoveryStableRounds + ' scrolls=' + $script:HistoryRecoveryScrolls)
+    Log ('history recovery progress seen=' + $seen + '/' + $script:HistoryRecoveryTarget + ' new=' + $script:HistoryRecoveryNewCount + ' assistants=' + $assistantCount + ' processed=' + $processedCount + ' candidates=' + $briefingMatches + ' selected=' + $selectedCount + ' verifiedBatch=' + $verifiedThisBatch + ' selector=' + $selectorCount + ' articles=' + $articleCount + ' turns=' + $turnCount + ' visibility=' + $visibility + ' url=' + $pageUrl + ' stable=' + $script:HistoryRecoveryStableRounds + ' scrolls=' + $script:HistoryRecoveryScrolls)
 
     try {
         $pcb=$script:HistoryRecoveryProgressCallback
-        if($null -ne $pcb){& $pcb $seen $script:HistoryRecoveryTarget $assistantCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '분석 완료' $assistantCount $briefingMatches $itemCount $selectorCount $articleCount $turnCount $pageUrl}
-    } catch {}
+        if($null -ne $pcb){[void](Invoke-HistoryRecoveryCallback 'progress' $pcb @($seen,$script:HistoryRecoveryTarget,$assistantCount,$script:HistoryRecoveryScrolls,$script:HistoryRecoveryNewCount,'분석 완료',$assistantCount,$briefingMatches,$itemCount,$selectorCount,$articleCount,$turnCount,$pageUrl))}
+    } catch {Log ('history recovery progress callback dispatch failed: '+$_.Exception.ToString())}
 
     if($seen -ge $script:HistoryRecoveryTarget){
         Stop-HistoryRecovery 'target-reached'
@@ -1658,10 +1765,8 @@ function Invoke-HistoryRecoveryPump {
                     Set-HistoryRecoveryStatus ('연결 재확인 · 현재주소 확인 중 · 확인 ' + $script:HistoryRecoverySeen.Count + '/' + $script:HistoryRecoveryTarget)
                     try{
                         $pcb=$script:HistoryRecoveryProgressCallback
-                        if($null -ne $pcb){
-                            & $pcb $script:HistoryRecoverySeen.Count $script:HistoryRecoveryTarget $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryScrolls $script:HistoryRecoveryNewCount '연결 재확인' $script:HistoryRecoveryLastDomCount $script:HistoryRecoveryLastCandidateCount 0 0 0 0 $current
-                        }
-                    }catch{}
+                        if($null -ne $pcb){[void](Invoke-HistoryRecoveryCallback 'progress' $pcb @($script:HistoryRecoverySeen.Count,$script:HistoryRecoveryTarget,$script:HistoryRecoveryLastDomCount,$script:HistoryRecoveryScrolls,$script:HistoryRecoveryNewCount,'연결 재확인',$script:HistoryRecoveryLastDomCount,$script:HistoryRecoveryLastCandidateCount,0,0,0,0,$current))}
+                    }catch{Log ('history recovery connection progress callback failed: '+$_.Exception.ToString())}
 
                     Log ('history recovery connection wait miss=' + $script:HistoryRecoveryConnectionMisses + ' current=' + $current)
                 }
@@ -1816,7 +1921,7 @@ function Start-HistoryRecovery {
         try { Invoke-HistoryRecoveryPump } catch { Log ('history recovery timer pump failed: ' + $_.Exception.Message) }
     })
 
-    Log ('history recovery started target=' + $script:HistoryRecoveryTarget + ' async=1')
+    Log ('history recovery started target=' + $script:HistoryRecoveryTarget + ' async=1 scope=latest-briefing-candidates')
     $timer.Start()
 
     # Immediate first pump: the board must leave "준비 중" without waiting for
@@ -1975,6 +2080,47 @@ function Get-WebViewExtractScript {
       .slice(0, 5);
   }
 
+  function isMessageTime(value){
+    const s=(value||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();
+    if(!s || s.length>80)return false;
+    return /^(?:(?:오늘|어제|그제|그저께)\s*)?(?:\d{4}\s*년\s*)?(?:\d{1,2}\s*월\s*)?(?:\d{1,2}\s*일\s*)?(?:오전|오후)?\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?$/i.test(s);
+  }
+
+  function messageTimestampFor(node){
+    try{
+      const host=(node.closest && node.closest('[data-message-id]'))||node;
+      for(const p of [node,host]){
+        if(!p || !p.getAttribute)continue;
+        for(const name of ['data-created-at','data-timestamp','data-time','datetime']){
+          const value=p.getAttribute(name)||'';
+          if(/^\d{4}-\d{2}-\d{2}(?:T|\s)/.test(value))return value;
+        }
+      }
+      for(const t of Array.from(host.querySelectorAll('time[datetime],time'))){
+        const article=t.closest && t.closest('article');
+        if(article && article!==host && article!==node)continue;
+        const md=t.closest && t.closest('.markdown,[class*="markdown"]');
+        if(md)continue;
+        const value=t.getAttribute('datetime')||t.dateTime||'';
+        if(/^\d{4}-\d{2}-\d{2}(?:T|\s)/.test(value))return value;
+        const label=(t.innerText||t.textContent||'').trim();
+        if(isMessageTime(label))return label;
+      }
+      let branch=node;
+      for(let depth=0;depth<6 && branch;depth++){
+        const parent=branch.parentElement;
+        if(!parent)break;
+        let sibling=branch.previousElementSibling;
+        for(let i=0;i<2 && sibling;i++,sibling=sibling.previousElementSibling){
+          const label=(sibling.getAttribute('aria-label')||sibling.getAttribute('title')||sibling.innerText||sibling.textContent||'').trim();
+          if(isMessageTime(label))return label;
+        }
+        branch=parent;
+      }
+    }catch(e){}
+    return '';
+  }
+
   function messageIdentity(node,text) {
     let host=node;
     try { host=node.closest('[data-message-id]') || node; } catch(e) {}
@@ -1983,17 +2129,7 @@ function Get-WebViewExtractScript {
     if (!messageId) {
       try { const x=node.querySelector('[data-message-id]'); if(x) messageId=x.getAttribute('data-message-id') || ''; } catch(e) {}
     }
-    let timestamp='';
-    try {
-      const times=Array.from(host.querySelectorAll('time[datetime],time'));
-      for(const t of times){
-        if(node.contains(t)) continue;
-        const md=t.closest && t.closest('.markdown,[class*="markdown"]');
-        if(md) continue;
-        const v=t.getAttribute('datetime') || t.dateTime || '';
-        if(v){timestamp=v;break;}
-      }
-    } catch(e) {}
+    const timestamp=messageTimestampFor(node);
     const conversationId=location.pathname || '/';
     const eventKey=messageId ? ('message|'+conversationId+'|'+messageId) :
       (timestamp ? ('time|'+conversationId+'|'+timestamp+'|'+text) : ('content|'+conversationId+'|'+text));
@@ -2165,6 +2301,47 @@ function Get-WebViewObserverScript {
       .slice(0, 5);
   }
 
+  function isMessageTime(value){
+    const s=(value||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();
+    if(!s || s.length>80)return false;
+    return /^(?:(?:오늘|어제|그제|그저께)\s*)?(?:\d{4}\s*년\s*)?(?:\d{1,2}\s*월\s*)?(?:\d{1,2}\s*일\s*)?(?:오전|오후)?\s*\d{1,2}:\d{2}(?:\s*(?:AM|PM))?$/i.test(s);
+  }
+
+  function messageTimestampFor(node){
+    try{
+      const host=(node.closest && node.closest('[data-message-id]'))||node;
+      for(const p of [node,host]){
+        if(!p || !p.getAttribute)continue;
+        for(const name of ['data-created-at','data-timestamp','data-time','datetime']){
+          const value=p.getAttribute(name)||'';
+          if(/^\d{4}-\d{2}-\d{2}(?:T|\s)/.test(value))return value;
+        }
+      }
+      for(const t of Array.from(host.querySelectorAll('time[datetime],time'))){
+        const article=t.closest && t.closest('article');
+        if(article && article!==host && article!==node)continue;
+        const md=t.closest && t.closest('.markdown,[class*="markdown"]');
+        if(md)continue;
+        const value=t.getAttribute('datetime')||t.dateTime||'';
+        if(/^\d{4}-\d{2}-\d{2}(?:T|\s)/.test(value))return value;
+        const label=(t.innerText||t.textContent||'').trim();
+        if(isMessageTime(label))return label;
+      }
+      let branch=node;
+      for(let depth=0;depth<6 && branch;depth++){
+        const parent=branch.parentElement;
+        if(!parent)break;
+        let sibling=branch.previousElementSibling;
+        for(let i=0;i<2 && sibling;i++,sibling=sibling.previousElementSibling){
+          const label=(sibling.getAttribute('aria-label')||sibling.getAttribute('title')||sibling.innerText||sibling.textContent||'').trim();
+          if(isMessageTime(label))return label;
+        }
+        branch=parent;
+      }
+    }catch(e){}
+    return '';
+  }
+
   function messageIdentity(node,text) {
     let host=node;
     try { host=node.closest('[data-message-id]') || node; } catch(e) {}
@@ -2173,17 +2350,7 @@ function Get-WebViewObserverScript {
     if (!messageId) {
       try { const x=node.querySelector('[data-message-id]'); if(x) messageId=x.getAttribute('data-message-id') || ''; } catch(e) {}
     }
-    let timestamp='';
-    try {
-      const times=Array.from(host.querySelectorAll('time[datetime],time'));
-      for(const t of times){
-        if(node.contains(t)) continue;
-        const md=t.closest && t.closest('.markdown,[class*="markdown"]');
-        if(md) continue;
-        const v=t.getAttribute('datetime') || t.dateTime || '';
-        if(v){timestamp=v;break;}
-      }
-    } catch(e) {}
+    const timestamp=messageTimestampFor(node);
     const conversationId=location.pathname || '/';
     const eventKey=messageId ? ('message|'+conversationId+'|'+messageId) :
       (timestamp ? ('time|'+conversationId+'|'+timestamp+'|'+text) : ('content|'+conversationId+'|'+text));
@@ -2560,23 +2727,44 @@ function Show-MainPanelFromHistoryRecord([string]$Path) {
     }catch{Log ('main history restore failed: '+$_.Exception.Message)}
 }
 
+function Update-HistoryEntrySourceTimestamp([string]$Path,[string]$Raw,[string]$MessageId,[string]$ConversationId,[datetime]$SourceTime,[string]$MessageTimestamp,[string]$ReceivedAt) {
+    if([string]::IsNullOrWhiteSpace($Path) -or -not(Test-Path -LiteralPath $Path) -or $SourceTime -le [datetime]'2000-01-01'){return $false}
+    try{
+        $record=Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+        $existingRaw='';try{$existingRaw=[string]$record.raw}catch{}
+        $existingId='';try{$existingId=[string]$record.messageId}catch{}
+        $existingConversation='';try{$existingConversation=[string]$record.conversationId}catch{}
+        $sameConversation=([string]::IsNullOrWhiteSpace($ConversationId) -or [string]::IsNullOrWhiteSpace($existingConversation) -or $existingConversation -eq $ConversationId)
+        $sameIdentity=($sameConversation -and ((-not [string]::IsNullOrWhiteSpace($MessageId) -and $existingId -eq $MessageId) -or ((Get-NonoHash $existingRaw) -eq (Get-NonoHash $Raw))))
+        if(-not $sameIdentity -or -not (Test-NonoBriefingContent $existingRaw @($record.summary))){return $false}
+        $record.capturedAt=$SourceTime.ToString('o')
+        if(-not [string]::IsNullOrWhiteSpace($MessageTimestamp)){$record.messageTimestamp=$MessageTimestamp}
+        if($record.PSObject.Properties.Name -contains 'messageTimestampSource'){$record.messageTimestampSource='conversation-dom'}else{$record | Add-Member -NotePropertyName messageTimestampSource -NotePropertyValue 'conversation-dom'}
+        if(-not [string]::IsNullOrWhiteSpace($ReceivedAt)){
+            if($record.PSObject.Properties.Name -contains 'receivedAt'){$record.receivedAt=$ReceivedAt}else{$record | Add-Member -NotePropertyName receivedAt -NotePropertyValue $ReceivedAt}
+        }
+        $temp=$Path+'.timestamp.tmp'
+        $record | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $temp -Encoding UTF8
+        Move-Item -LiteralPath $temp -Destination $Path -Force
+        $script:TickerDirty=$true
+        Log ('history source timestamp corrected path='+[IO.Path]::GetFileName($Path)+' timestamp='+$SourceTime.ToString('o'))
+        return $true
+    }catch{
+        Log ('history source timestamp correction failed path='+[IO.Path]::GetFileName($Path)+' error='+$_.Exception.ToString())
+        try{Remove-Item -LiteralPath ($Path+'.timestamp.tmp') -Force -ErrorAction SilentlyContinue}catch{}
+        return $false
+    }
+}
+
 function Save-HistoryEntry([string]$Raw,[object[]]$Summary,[string]$Source,[string]$SourceUrl,[object]$CapturedAt=$null,[string]$MessageId='',[string]$ConversationId='',[string]$MessageTimestamp='',[bool]$Force=$false,[string]$KindOverride='') {
     try {
         if(-not $Force -and -not (Test-HistoryMatch $Raw $Summary)){ return $null }
         New-Item -ItemType Directory -Path $HistoryDir -Force | Out-Null
 
         $hash=Get-NonoHash $Raw
-        $eventKey=Get-NonoEventKey $Raw $MessageId $ConversationId $MessageTimestamp
-        $eventId=Get-NonoHash $eventKey
-        $short=$eventId.Substring(0,12)
-        $dupe=Get-ChildItem $HistoryDir -Filter ('*_' + $short + '.json') -ErrorAction SilentlyContinue | Select-Object -First 1
-        if($null -ne $dupe){
-            if($Force -and $KindOverride -eq 'manual-current'){ Promote-HistoryRecordToManualCurrent $dupe.FullName }
-            return $dupe.FullName
-        }
-
         $sum=@(Normalize-SummaryLines $Summary)
         if($sum.Count -eq 0){ $sum=@(Get-MainSummaryLines $Raw) }
+        $kind=if(-not [string]::IsNullOrWhiteSpace($KindOverride)){$KindOverride}elseif(Test-NonoBriefingContent $Raw $sum){'regular-briefing'}else{'keyword-alert'}
 
         $title=''
         if($sum.Count -gt 0){ $title=[string]$sum[0] }
@@ -2587,25 +2775,57 @@ function Save-HistoryEntry([string]$Raw,[object[]]$Summary,[string]$Source,[stri
         $title=Remove-NonoBriefingMarker ($title.Trim())
         if($title.Length -gt 100){ $title=$title.Substring(0,97)+'…' }
 
-        $now=Get-Date
+        $receiptAt=Get-Date
         try {
             if($null -ne $CapturedAt -and -not [string]::IsNullOrWhiteSpace([string]$CapturedAt)){
-                $parsed=Convert-NonoHistoryDate $CapturedAt $now
-                if($parsed -gt [datetime]'2000-01-01'){ $now=$parsed }
+                $parsed=Convert-NonoHistoryDate $CapturedAt $receiptAt
+                if($parsed -gt [datetime]'2000-01-01'){ $receiptAt=$parsed }
             }
         } catch {}
 
-        # Cross-path dedupe: live observer/watchdog and history recovery can see the
-        # same assistant message with different identity richness.  A matching raw
-        # hash captured within two minutes is the same briefing for persistence
-        # purposes even if one path had data-message-id and the other did not.
+        $sourceMessageAt=Convert-NonoMessageTimestamp $MessageTimestamp (Get-Date) ([datetime]::MinValue)
+        $now=$receiptAt
+        $messageTimestampSource='receipt-fallback'
+        if($kind -eq 'regular-briefing' -and $sourceMessageAt -gt [datetime]'2000-01-01'){
+            $now=$sourceMessageAt
+            $messageTimestampSource='conversation-dom'
+            Log ('history source timestamp selected title='+$title+' raw='+$MessageTimestamp+' normalized='+$sourceMessageAt.ToString('o')+' receipt='+$receiptAt.ToString('o'))
+        }
+        $identityTimestamp=if($sourceMessageAt -gt [datetime]'2000-01-01'){$sourceMessageAt.ToString('o')}else{$MessageTimestamp}
+        $eventKey=Get-NonoEventKey $Raw $MessageId $ConversationId $identityTimestamp
+        $eventId=Get-NonoHash $eventKey
+        $short=$eventId.Substring(0,12)
+        $dupe=Get-ChildItem $HistoryDir -Filter ('*_' + $short + '.json') -ErrorAction SilentlyContinue | Select-Object -First 1
+        if($null -ne $dupe){
+            if($kind -eq 'regular-briefing' -and $sourceMessageAt -gt [datetime]'2000-01-01'){
+                [void](Update-HistoryEntrySourceTimestamp $dupe.FullName $Raw $MessageId $ConversationId $sourceMessageAt $MessageTimestamp $receiptAt.ToString('o'))
+            }
+            if($Force -and $KindOverride -eq 'manual-current'){ Promote-HistoryRecordToManualCurrent $dupe.FullName }
+            return $dupe.FullName
+        }
+
+        # Cross-path dedupe also reconciles a legacy recovery row that was saved
+        # on receipt time before the conversation timestamp could be extracted.
         foreach($existing in @(Get-ChildItem $HistoryDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 120)){
             try{
                 $eo=Get-Content -LiteralPath $existing.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
                 if([string]$eo.hash -ne [string]$hash){ continue }
+                $existingConversation='';try{$existingConversation=[string]$eo.conversationId}catch{}
+                if(-not [string]::IsNullOrWhiteSpace($ConversationId) -and -not [string]::IsNullOrWhiteSpace($existingConversation) -and $existingConversation -ne $ConversationId){continue}
+                $existingMessageId='';try{$existingMessageId=[string]$eo.messageId}catch{}
+                if(-not [string]::IsNullOrWhiteSpace($MessageId) -and -not [string]::IsNullOrWhiteSpace($existingMessageId) -and $existingMessageId -ne $MessageId){continue}
+                $existingMessageTimestamp='';try{$existingMessageTimestamp=[string]$eo.messageTimestamp}catch{}
+                $existingSourceTime=Convert-NonoMessageTimestamp $existingMessageTimestamp $now ([datetime]::MinValue)
+                $sameSourceTimestamp=($sourceMessageAt -gt [datetime]'2000-01-01' -and $existingSourceTime -gt [datetime]'2000-01-01' -and $sourceMessageAt.Ticks -eq $existingSourceTime.Ticks)
+                $legacyMissingTimestamp=($kind -eq 'regular-briefing' -and $sourceMessageAt -gt [datetime]'2000-01-01' -and $existingSourceTime -le [datetime]'2000-01-01')
                 $edt=Get-HistoryRecordCapturedAt $eo $existing.LastWriteTime
-                if([Math]::Abs(($now-$edt).TotalSeconds) -le 120){
+                $withinReceiptWindow=[Math]::Abs(($now-$edt).TotalSeconds) -le 120
+                if($sourceMessageAt -gt [datetime]'2000-01-01' -and $existingSourceTime -gt [datetime]'2000-01-01'){$withinReceiptWindow=$false}
+                if($sameSourceTimestamp -or $legacyMissingTimestamp -or $withinReceiptWindow){
                     Log ('history duplicate suppressed cross-path: ' + $existing.Name)
+                    if($kind -eq 'regular-briefing' -and $sourceMessageAt -gt [datetime]'2000-01-01'){
+                        [void](Update-HistoryEntrySourceTimestamp $existing.FullName $Raw $MessageId $ConversationId $sourceMessageAt $MessageTimestamp $receiptAt.ToString('o'))
+                    }
                     if($Force -and $KindOverride -eq 'manual-current'){ Promote-HistoryRecordToManualCurrent $existing.FullName }
                     return $existing.FullName
                 }
@@ -2613,8 +2833,6 @@ function Save-HistoryEntry([string]$Raw,[object[]]$Summary,[string]$Source,[stri
         }
 
         $file=Join-Path $HistoryDir ($now.ToString('yyyyMMdd-HHmmss') + '_' + $short + '.json')
-        $kind=if(-not [string]::IsNullOrWhiteSpace($KindOverride)){$KindOverride}elseif(Test-NonoBriefingContent $Raw $sum){'regular-briefing'}else{'keyword-alert'}
-
         [ordered]@{
             capturedAt=$now.ToString('o')
             kind=$kind
@@ -2628,6 +2846,8 @@ function Save-HistoryEntry([string]$Raw,[object[]]$Summary,[string]$Source,[stri
             messageId=[string]$MessageId
             conversationId=[string]$ConversationId
             messageTimestamp=[string]$MessageTimestamp
+            messageTimestampSource=$messageTimestampSource
+            receivedAt=$receiptAt.ToString('o')
         } | ConvertTo-Json -Depth 6 | Set-Content -Path $file -Encoding UTF8
 
         $all=@(Get-ChildItem $HistoryDir -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
@@ -3897,12 +4117,51 @@ function Convert-NonoHistoryDate([object]$Value,[datetime]$Fallback=[datetime]::
     return $Fallback
 }
 
+function Convert-NonoMessageTimestamp([object]$Value,[datetime]$Reference=(Get-Date),[datetime]$Fallback=[datetime]::MinValue) {
+    if($null -eq $Value -or [string]::IsNullOrWhiteSpace([string]$Value)){return $Fallback}
+    $text=([string]$Value).Trim() -replace '\s+',' '
+    $parsed=Convert-NonoHistoryDate $text ([datetime]::MinValue)
+    if($parsed -gt [datetime]'2000-01-01'){return $parsed}
+
+    $match=[regex]::Match($text,'^(?:(?<relative>오늘|어제|그제|그저께)\s*)?(?:(?<year>\d{4})\s*년\s*)?(?:(?<month>\d{1,2})\s*월\s*)?(?:(?<day>\d{1,2})\s*일\s*)?(?<ampm>오전|오후)?\s*(?<hour>\d{1,2}):(?<minute>\d{2})(?:\s*(?<english>AM|PM))?$',[System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if(-not $match.Success){return $Fallback}
+
+    try{
+        $base=[datetime]$Reference
+        if($base.Kind -eq [System.DateTimeKind]::Utc){$base=$base.ToLocalTime()}
+        $relative=[string]$match.Groups['relative'].Value
+        if($relative -eq '어제'){$base=$base.AddDays(-1)}
+        elseif($relative -eq '그제' -or $relative -eq '그저께'){$base=$base.AddDays(-2)}
+
+        $year=$base.Year
+        if($match.Groups['year'].Success){$year=[int]$match.Groups['year'].Value}
+        $month=$base.Month
+        if($match.Groups['month'].Success){$month=[int]$match.Groups['month'].Value}
+        $day=$base.Day
+        if($match.Groups['day'].Success){$day=[int]$match.Groups['day'].Value}
+        if($match.Groups['month'].Success -and -not $match.Groups['day'].Success){return $Fallback}
+        $hour=[int]$match.Groups['hour'].Value
+        $minute=[int]$match.Groups['minute'].Value
+        $ampm=[string]$match.Groups['ampm'].Value
+        $english=[string]$match.Groups['english'].Value
+        if($ampm -eq '오후' -or $english -ieq 'PM'){
+            if($hour -lt 12){$hour+=12}
+        }elseif(($ampm -eq '오전' -or $english -ieq 'AM') -and $hour -eq 12){
+            $hour=0
+        }
+        $result=[datetime]::new($year,$month,$day,$hour,$minute,0,[System.DateTimeKind]::Local)
+        if(-not $match.Groups['year'].Success -and $result.Date -gt $base.Date.AddDays(1)){$result=$result.AddYears(-1)}
+        return $result
+    }catch{}
+    return $Fallback
+}
+
 function Get-HistoryRecordCapturedAt($Record,[datetime]$Fallback=[datetime]::MinValue) {
     try{
         if($null -ne $Record){
-            # capturedAt is the widget's own receipt/save clock and is the only
-            # safe primary time. messageTimestamp may come from a time element
-            # rendered inside news/source content and must never override it.
+            # capturedAt is the canonical board timestamp. For regular briefings
+            # Save-HistoryEntry fills it from the filtered conversation timestamp;
+            # source/article timestamps are never read directly from message text.
             $captured='';try{$captured=[string]$Record.capturedAt}catch{}
             if(-not [string]::IsNullOrWhiteSpace($captured)){
                 $c=Convert-NonoHistoryDate $captured $Fallback
@@ -5478,7 +5737,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
                 $recover.Text='누락 복구'
                 & $loadRows
             }
-        }catch{}
+        }catch{Log ('history board recovery result timer failed: '+$_.Exception.ToString())}
     })
 
     $recover.Add_Click({
@@ -5509,30 +5768,32 @@ function Show-HistoryBoard([string]$SelectPath='') {
 
             $script:HistoryRecoveryProgressCallback={
                 param($seen,$target,$assistantCount,$scrolls,$newCount,$stage,$domCount=0,$candidateCount=0,$itemCount=0,$selectorCount=0,$articleCount=0,$turnCount=0,$pageUrl='')
-                try{
-                    if(-not $dlg.IsDisposed){
-                        $recover.Text='복구 취소'
-                        $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
-                        $count.Text=('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
-                    }
-                }catch{}
+                if($dlg.IsDisposed -or $dlg.Disposing){return}
+                $recover.Text='복구 취소'
+                $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
+                $count.Text=('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
             }.GetNewClosure()
 
             $script:HistoryRecoveryCompletionCallback={
                 param($reason,$seen,$target,$newCount)
-                try{
-                    if(-not $dlg.IsDisposed){
-                        $recover.Enabled=$true
-                        & $loadRows
-                        if($reason -eq 'user-cancel'){$recover.Text=('취소 · 신규 '+$newCount+'개')}
-                        elseif($reason -eq 'target-reached' -or $reason -eq 'confirmed-history-end'){$recover.Text=('완료 · 추가 '+$newCount+'개')}
-                        else{$recover.Text='복구 종료';$count.Text=('복구 종료 · '+$reason+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount)}
-                        $historyRecoveryResultTimer.Stop()
-                        $historyRecoveryResultTimer.Start()
-                    }
-                }catch{}
+                if($dlg.IsDisposed -or $dlg.Disposing){return}
+                $recover.Enabled=$true
+                & $loadRows
+                if($reason -eq 'user-cancel'){
+                    $recover.Text=('취소 · 신규 '+$newCount+'개')
+                    $count.Text=('복구 취소 · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
+                }elseif($reason -eq 'target-reached' -or $reason -eq 'confirmed-history-end'){
+                    $recover.Text=('완료 · 추가 '+$newCount+'개')
+                    $count.Text=('복구 완료 · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
+                }else{
+                    $recover.Text='복구 종료'
+                    $count.Text=('복구 종료 · '+$reason+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
+                }
+                $historyRecoveryResultTimer.Stop()
+                $historyRecoveryResultTimer.Start()
             }.GetNewClosure()
 
+            $script:HistoryRecoveryCallbackOwner=$dlg
             Start-HistoryRecovery
         }catch{
             $recover.Enabled=$true
@@ -5709,6 +5970,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
             try{$historyRecoveryResultTimer.Stop();$historyRecoveryResultTimer.Dispose()}catch{}
             $script:HistoryRecoveryCompletionCallback=$null
             $script:HistoryRecoveryProgressCallback=$null
+            if([object]::ReferenceEquals($script:HistoryRecoveryCallbackOwner,$dlg)){$script:HistoryRecoveryCallbackOwner=$null}
             Save-HistoryBoardLayout $dlg $split $grid
             Save-Settings
         }catch{}
@@ -8971,8 +9233,8 @@ function Show-Settings {
     $RecoveryResultTimer.Add_Tick({
         try{
             $RecoveryResultTimer.Stop()
-            if(-not $dlg.IsDisposed){$RecoveryNow.Text='지금 복구 실행'}
-        }catch{}
+            if(-not $dlg.IsDisposed -and -not $dlg.Disposing){$RecoveryNow.Text='지금 복구 실행'}
+        }catch{Log ('settings recovery result timer failed: '+$_.Exception.ToString())}
     })
 
     $RecoveryNow.Add_Click({
@@ -8996,29 +9258,25 @@ function Show-Settings {
 
             $script:HistoryRecoveryProgressCallback={
                 param($seen,$target,$assistantCount,$scrolls,$newCount,$stage,$domCount=0,$candidateCount=0,$itemCount=0,$selectorCount=0,$articleCount=0,$turnCount=0,$pageUrl='')
-                try{
-                    if(-not $dlg.IsDisposed){
-                        $RecoveryNow.Text='복구 취소'
-                        $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
-                        Set-HistoryRecoveryStatus ('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
-                    }
-                }catch{}
+                if($dlg.IsDisposed -or $dlg.Disposing){return}
+                $RecoveryNow.Text='복구 취소'
+                $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
+                Set-HistoryRecoveryStatus ('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
             }.GetNewClosure()
 
             $script:HistoryRecoveryCompletionCallback={
                 param($reason,$seen,$target,$newCount)
-                try{
-                    if(-not $dlg.IsDisposed){
-                        if($reason -eq 'user-cancel'){$RecoveryNow.Text=('취소 · 신규 '+$newCount+'개')}
-                        elseif($reason -eq 'target-reached' -or $reason -eq 'confirmed-history-end'){$RecoveryNow.Text=('완료 · 추가 '+$newCount+'개')}
-                        else{$RecoveryNow.Text='복구 종료'}
-                        $RecoveryResultTimer.Stop()
-                        $RecoveryResultTimer.Start()
-                    }
-                }catch{}
+                if($dlg.IsDisposed -or $dlg.Disposing){return}
+                if($reason -eq 'user-cancel'){$RecoveryNow.Text=('취소 · 신규 '+$newCount+'개')}
+                elseif($reason -eq 'target-reached' -or $reason -eq 'confirmed-history-end'){$RecoveryNow.Text=('완료 · 추가 '+$newCount+'개')}
+                else{$RecoveryNow.Text='복구 종료'}
+                Set-HistoryRecoveryStatus ('복구 '+$reason+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
+                $RecoveryResultTimer.Stop()
+                $RecoveryResultTimer.Start()
             }.GetNewClosure()
 
             if($script:WebView2Connected){
+                $script:HistoryRecoveryCallbackOwner=$dlg
                 $RecoveryNow.Text='복구 취소'
                 Start-HistoryRecovery
             }else{
@@ -9515,6 +9773,7 @@ function Show-Settings {
     })
     $dlg.Add_FormClosed({
         try{$RecoveryResultTimer.Stop();$RecoveryResultTimer.Dispose()}catch{}
+        if([object]::ReferenceEquals($script:HistoryRecoveryCallbackOwner,$dlg)){$script:HistoryRecoveryCallbackOwner=$null}
         $script:HistoryRecoveryStatusLabel=$null
     })
     [void]$dlg.ShowDialog($Form)

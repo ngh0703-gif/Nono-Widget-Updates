@@ -134,7 +134,7 @@ class TickerContractTests(unittest.TestCase):
             self.assertIn(token, SOURCE)
         self.assertNotIn("$isActuallyNew = ($newRaw -ne $script:LastRaw)", SOURCE)
 
-    def test_live_history_uses_receipt_clock_not_content_time(self):
+    def test_live_history_uses_chatgpt_message_time_and_keeps_receipt_time(self):
         accept = re.search(r"function Accept-NonoRaw.*?function Stop-WebViewObserverInstallTimer", SOURCE, re.S)
         self.assertIsNotNone(accept)
         body = accept.group(0)
@@ -142,8 +142,13 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$captureClock=[object](Get-Date)", body)
         self.assertIn("$captureClock=[string]$ReceivedAt", body)
         self.assertIn("([string]$msg.at)", SOURCE)
-        self.assertNotIn("$Source $SourceUrl $MessageTimestamp $MessageId", body)
-        self.assertIn("if(node.contains(t)) continue;", SOURCE)
+        self.assertIn("function Convert-NonoMessageTimestamp", SOURCE)
+        self.assertIn("$sourceMessageAt=Convert-NonoMessageTimestamp $MessageTimestamp", SOURCE)
+        self.assertIn("$now=$sourceMessageAt", SOURCE)
+        self.assertIn("receivedAt=$receiptAt.ToString('o')", SOURCE)
+        self.assertIn("messageTimestampFor(node)", SOURCE)
+        self.assertIn("branch.previousElementSibling", SOURCE)
+        self.assertNotIn("if(node.contains(t)) continue;", SOURCE)
 
     def test_notification_sequence_contract(self):
         rows = [
@@ -311,6 +316,16 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$recover.Text=('완료 · 추가 '+$newCount+'개')", SOURCE)
         self.assertIn("$recover.Text=('취소 · 신규 '+$newCount+'개')", SOURCE)
         self.assertIn("$historyRecoveryResultTimer.Interval=4500", SOURCE)
+        self.assertIn("Invoke-HistoryRecoveryCallback 'completion'", SOURCE)
+        self.assertIn("Log ('history recovery '+$callbackKind+' callback failed:", SOURCE)
+        self.assertIn("Log ('history recovery '+$Kind+' callback UI dispatch failed:", SOURCE)
+        self.assertIn("'+$callbackKind+' callback executed thread=", SOURCE)
+        self.assertIn("$owner.InvokeRequired", SOURCE)
+        self.assertIn("$owner.BeginInvoke($action)", SOURCE)
+        completion = re.search(r"\$script:HistoryRecoveryCompletionCallback=\{\s*param\(\$reason,\$seen,\$target,\$newCount\)(?P<body>.*?)\n\s*\}\.GetNewClosure\(\)", SOURCE, re.S)
+        self.assertIsNotNone(completion)
+        self.assertIn("& $loadRows", completion.group("body"))
+        self.assertNotIn("catch{}", completion.group("body"))
 
     def test_recovery_diagnostics_are_visible_in_history_board(self):
         self.assertIn("DOM 0 · 후보 0 · 확인 0/", SOURCE)
@@ -325,6 +340,11 @@ class TickerContractTests(unittest.TestCase):
         body = recovery.group(0)
         self.assertIn("$script:HistoryRecoveryTarget=Get-HistoryRecoveryTargetCount", body)
         self.assertIn("if($seen -ge $script:HistoryRecoveryTarget)", body)
+        self.assertIn("Get-HistoryRecoveryCandidateKey", SOURCE)
+        self.assertIn("$remaining=[Math]::Max(0,($targetCount-$verifiedCount))", SOURCE)
+        self.assertIn("for($i=$candidates.Count-1;$i -ge 0 -and $selected.Count -lt $remaining;$i--)", SOURCE)
+        self.assertIn("scope=latest-briefing-candidates", SOURCE)
+        self.assertIn("selected=' + $selectedCount + ' verifiedBatch=' + $verifiedThisBatch", SOURCE)
         self.assertIn("$script:HistoryRecoveryNewCount++", body)
         self.assertIn("HistoryRecoveryExistingPaths", body)
 
@@ -389,7 +409,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("if($stored.Date -eq $fileStamp.Date){continue}", SOURCE)
         save = re.search(r"function Save-HistoryEntry.*?function Test-NonoTrayNotificationState", SOURCE, re.S)
         self.assertIsNotNone(save)
-        self.assertIn("Convert-NonoHistoryDate $CapturedAt $now", save.group(0))
+        self.assertIn("Convert-NonoHistoryDate $CapturedAt $receiptAt", save.group(0))
         self.assertNotIn("$now=$parsed.ToLocalTime()", save.group(0))
 
     def test_history_board_has_candidate_preview_button(self):
@@ -626,7 +646,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.46'", SOURCE)
+        self.assertIn("Trace 'START 1.4.47'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -901,7 +921,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.46'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.47'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)

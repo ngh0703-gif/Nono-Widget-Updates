@@ -10,8 +10,8 @@ if($errors.Count -gt 0){ throw ('PowerShell syntax error: '+$errors[0].Message) 
 $needed=@(
   'Remove-NonoBriefingMarker','Split-CompactSummaryByUnicodeSymbol','Split-NonoSummaryParts','Normalize-SummaryLines',
   'Test-NonoLeadingPartMarker','Test-NonoBriefingContent','Test-HistoryRecordRegularBriefing','Get-HistoryTickerExcludedParts','Get-HistoryTickerSummaryLines',
-  'Convert-NonoHistoryDate','Get-HistoryRecordCapturedAt','Test-HistoryPinnedRecord','Set-HistoryPinned','Repair-HistoryTimestamps','Invoke-HistoryRetentionCleanup',
-  'Get-HistoryRecoveryTargetCount','Test-NonoSystemShutdownClose',
+  'Convert-NonoHistoryDate','Convert-NonoMessageTimestamp','Get-HistoryRecordCapturedAt','Test-HistoryPinnedRecord','Set-HistoryPinned','Repair-HistoryTimestamps','Invoke-HistoryRetentionCleanup',
+  'Set-HistoryRecoveryStatus','Get-HistoryRecoveryTargetCount','Get-HistoryRecoveryCandidateKey','Process-HistoryRecoveryBatch','Stop-HistoryRecovery','Invoke-HistoryRecoveryCallback','Update-HistoryEntrySourceTimestamp','Test-NonoSystemShutdownClose',
   'Get-TickerBriefingRecords','Select-TickerBriefingWindow','Get-BriefingTickerItems','Get-TickerPoolManageRows',
   'Get-TickerSpeedValues','Get-NextTickerIndex','Set-CurrentTickerIndex','Fill-HistoryBoardGrid',
   'Get-NonoHash','Get-NonoEventKey','Test-AndRememberNonoEvent','Test-HistoryMatch','Save-HistoryEntry','Accept-NonoRaw',
@@ -23,7 +23,7 @@ foreach($name in $needed){
   if($null -eq $fn){throw "Missing function: $name"}
   Invoke-Expression $fn.Extent.Text
 }
-function Log([string]$Text){}
+function Log([string]$Text){if($null -ne $script:WindowsTestLog){[void]$script:WindowsTestLog.Add([string]$Text)}}
 function Is-ChatGptUrl([string]$Url){ return ($Url -match '^https://chatgpt\.com/') }
 function Test-IsMainAnswerExcluded([string]$Raw,[string]$EventId=''){return $false}
 function Current-Theme { return [pscustomobject]@{Back='#FFFFFF';Text='#000000'} }
@@ -89,6 +89,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
+# v1.4.47 keeps the v1.4.46 independent top-level taskbar behavior intact.
 # v1.4.46 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
@@ -126,7 +127,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.46'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.47'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -166,7 +167,7 @@ if($sourceText -notmatch 'System\.Drawing\.Size\(320,150\)' -or $sourceText -not
 if($sourceText -notmatch '\$close=New-Object System\.Windows\.Forms\.Label' -or $sourceText -notmatch 'ContentAlignment\]::MiddleCenter'){throw 'Messenger centered close-label contract missing'}
 if($sourceText -notmatch 'MessengerPopupX=\[int\]\$script:S\.MessengerPopupX' -or $sourceText -notmatch 'MessengerPopupHeight=\[int\]\$script:S\.MessengerPopupHeight'){throw 'Messenger settings persistence contract missing'}
 if($sourceText -notmatch '\$popup\.Add_Move' -or $sourceText -notmatch '\$popup\.Add_ResizeEnd'){throw 'Messenger live geometry persistence contract missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.46'''){throw 'v1.4.46 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.47'''){throw 'v1.4.47 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -392,6 +393,14 @@ try{
   if($saved.Count -ne 2){throw "Baseline/recovery briefing capture expected two JSON files for 15:00 and 16:30, got $($saved.Count)"}
   $savedIds=@($saved | ForEach-Object {[string](Get-Content $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).messageId})
   if($savedIds -notcontains 'nono-20261212-1500' -or $savedIds -notcontains 'nono-20261212-1630'){throw '15:00 and 16:30 fixture identities were not both persisted'}
+  foreach($case in $cases){
+    $row=$saved | Where-Object {[string](Get-Content $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).messageId -eq $case.id} | Select-Object -First 1
+    $record=Get-Content $row.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+    $expectedMessageTime=Convert-NonoMessageTimestamp $case.stamp (Get-Date) ([datetime]::MinValue)
+    $storedMessageTime=Convert-NonoHistoryDate ([string]$record.capturedAt) ([datetime]::MinValue)
+    if($storedMessageTime.Ticks -ne $expectedMessageTime.Ticks){throw "$($case.id) history timestamp did not preserve ChatGPT message time"}
+    if([string]::IsNullOrWhiteSpace([string]$record.receivedAt)){throw "$($case.id) receipt time was not retained separately"}
+  }
   $first=$cases[0]
   $summary=@($first.raw -split "`n" | Where-Object {$_ -match '^\S'})
   Accept-NonoRaw $first.raw 'https://chatgpt.com/c/nono-test' $false 'WebView2-auto' $summary $false $first.id '/c/nono-test' $first.stamp $first.received $true
@@ -399,18 +408,138 @@ try{
   Write-Host 'PASS: 15:00 and 16:30 observer fixtures persist during baseline/recovery without notification and dedupe by message ID'
 } finally {Remove-Item $captureTemp -Recurse -Force -ErrorAction SilentlyContinue}
 
+# Recovery verifies the newest N briefing candidates, compares those candidates
+# against existing JSON, repairs an old receipt timestamp, and leaves older DOM
+# candidates untouched when the requested recent-N scope is already complete.
+$recoveryTemp=Join-Path ([IO.Path]::GetTempPath()) ('NonoRecoveryRecentN_'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $recoveryTemp | Out-Null
+try{
+  $script:HistoryDir=$recoveryTemp
+  $script:TickerDirty=$false
+  $script:S=[pscustomobject]@{HistoryEnabled=$true;AlertKeywords='';NonoUrl='https://chatgpt.com/dots/recovery-test';HistoryRecoveryCount=6;HistoryRecoverySyncTickerCount=$false;TickerBriefingCount=6}
+  $script:BriefingSummaryPartLimit=5
+  $script:WindowsTestLog=New-Object 'System.Collections.Generic.List[string]'
+  $makeRecoveryItem={param($i)
+    $title=if($i -eq 21){'롯데, 로드리게스·비슬리 재계약...외국인 4자리 확정'}elseif($i -eq 22){'월요일 강원 북부 동해안 눈 2~7cm 예보'}else{'recovery '+$i}
+    $raw="⚽ $title`n📈 recovery $i market`n🎮 recovery $i game`n📰 recovery $i news`n🐶 recovery $i home`n`n[정기브리핑]"
+    $summary=@($raw -split "`n" | Where-Object {$_ -match '^\S'})
+    $hour=8;$minute=([int]$i % 60).ToString('00')
+    if($i -eq 17){$hour=11;$minute='00'}
+    if($i -eq 18){$hour=12;$minute='00'}
+    if($i -eq 19){$hour=13;$minute='00'}
+    if($i -eq 20){$hour=14;$minute='00'}
+    if($i -eq 21){$hour=15;$minute='00'}
+    if($i -eq 22){$hour=16;$minute='30'}
+    $messageId=if($i -eq 21){'nono-20261212-1500'}elseif($i -eq 22){'nono-20261212-1630'}else{'recovery-'+$i}
+    return [pscustomobject]@{text=$raw;summary=$summary;timestamp=('2026-12-12T'+$hour.ToString('00')+':'+$minute+':00+09:00');messageId=$messageId;conversationId='/dots/recovery-test'}
+  }.GetNewClosure()
+  $items=@(1..22 | ForEach-Object {& $makeRecoveryItem $_})
+  $legacyLatest=$items[21]
+  $legacyReceipt='2026-12-12T09:01:32Z'
+  $existingPaths=New-Object 'System.Collections.Generic.List[string]'
+  foreach($index in @(16,17,18,19,21)){
+    $existingItem=$items[$index]
+    $captured=if($index -eq 21){$legacyReceipt}else{[string]$existingItem.timestamp}
+    $sourceStamp=if($index -eq 21){''}else{[string]$existingItem.timestamp}
+    $path=Save-HistoryEntry ([string]$existingItem.text) @($existingItem.summary) 'WebView2-auto' 'https://chatgpt.com/dots/recovery-test' $captured ([string]$existingItem.messageId) ([string]$existingItem.conversationId) $sourceStamp
+    if([string]::IsNullOrWhiteSpace([string]$path)){throw "Existing recovery fixture $index could not create its history JSON"}
+    $existingPaths.Add([string]$path)
+  }
+  $script:HistoryRecoverySeen=@{}
+  $script:HistoryRecoveryExistingPaths=@{}
+  foreach($path in $existingPaths){$pathKey=[IO.Path]::GetFullPath($path).ToLowerInvariant();$script:HistoryRecoveryExistingPaths[$pathKey]=$true}
+  $script:HistoryRecoveryNewCount=0
+  $script:HistoryRecoveryTarget=6
+  $script:HistoryRecoveryStarted=$true
+  $script:HistoryRecoveryScrolls=0
+  $script:HistoryRecoveryStableRounds=0
+  $script:HistoryRecoveryLastCount=-1
+  $script:HistoryRecoveryLastAssistantCount=0
+  $script:HistoryRecoveryLastFirstText=''
+  $script:HistoryRecoveryLastScrollChanged=1
+  $script:HistoryRecoveryLastScrollClicked=''
+  $script:HistoryRecoveryStartedAt=(Get-Date).AddSeconds(-1)
+  $script:HistoryRecoveryLastDomCount=0
+  $script:HistoryRecoveryLastCandidateCount=0
+  $script:HistoryRecoveryTimer=$null
+  $script:HistoryRecoveryProgressCallback=$null
+  $script:HistoryRecoveryCompletionCallback={param($reason,$seen,$target,$newCount)$script:RecoveryCompletionFixture=('{0}|{1}|{2}|{3}' -f $reason,$seen,$target,$newCount)}
+  $script:HistoryRecoveryCallbackOwner=$null
+  $script:WebView2Ready=$false
+  $script:WebView=$null
+  $script:RecoveryCompletionFixture=''
+
+  $batch=[pscustomobject]@{
+    items=$items
+    assistantCount=22
+    processedCount=22
+    firstText='oldest assistant'
+    selectorCount=22
+    articleCount=0
+    turnCount=0
+    visibility='hidden'
+    url='https://chatgpt.com/dots/recovery-test'
+  }
+  [void](Process-HistoryRecoveryBatch $batch)
+  if($script:HistoryRecoverySeen.Count -ne 6){throw "Recent-N recovery verified $($script:HistoryRecoverySeen.Count) candidates instead of 6"}
+  if($script:HistoryRecoveryStarted){throw 'Recent-N recovery did not stop after verifying the requested latest candidates'}
+  if($script:HistoryRecoveryNewCount -ne 1){throw "Recent-N recovery expected one missing entry and five existing entries, got $($script:HistoryRecoveryNewCount) new"}
+  if($script:RecoveryCompletionFixture -ne 'target-reached|6|6|1'){throw "Recovery completion callback did not report the verified scope: $script:RecoveryCompletionFixture"}
+  $recovered=@(Get-ChildItem $recoveryTemp -Filter '*.json' -File)
+  if($recovered.Count -ne 6){throw "Recent-N recovery should retain five existing latest rows and add one missing row, got $($recovered.Count) files"}
+  $records=@($recovered | ForEach-Object {Get-Content $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json})
+  $ids=@($records | ForEach-Object {[string]$_.messageId})
+  foreach($expectedId in @('recovery-17','recovery-18','recovery-19','recovery-20','nono-20261212-1500','nono-20261212-1630')){
+    if($ids -notcontains $expectedId){throw "Recovery missed a verified latest-N candidate: $expectedId"}
+  }
+  if($ids -contains 'recovery-1' -or $ids -contains 'recovery-16'){throw 'Recovery saved an older DOM candidate outside the latest six'}
+  $repaired=$records | Where-Object {[string]$_.messageId -eq 'nono-20261212-1630'} | Select-Object -First 1
+  $expectedLatest=Convert-NonoMessageTimestamp ([string]$legacyLatest.timestamp) (Get-Date) ([datetime]::MinValue)
+  $actualLatest=Convert-NonoHistoryDate ([string]$repaired.capturedAt) ([datetime]::MinValue)
+  if($actualLatest.Ticks -ne $expectedLatest.Ticks){throw 'Recovery did not replace the legacy receipt timestamp with the original ChatGPT timestamp'}
+  $recoveryLog=($script:WindowsTestLog -join "`n")
+  if($recoveryLog -notmatch 'candidates=22 selected=6 verifiedBatch=6'){throw 'Recovery diagnostics did not distinguish 22 DOM candidates from the six selected latest-N candidates'}
+  if($recoveryLog -notmatch 'completion callback executed thread='){throw 'Recovery completion callback did not report UI dispatch execution'}
+  Write-Host 'PASS: 22-candidate recovery verifies only latest six, restores 16:30 source time, recovers 15:00, and reports completion'
+
+  $script:HistoryRecoverySeen=@{cancelledCandidate=$true}
+  $script:HistoryRecoveryNewCount=0
+  $script:HistoryRecoveryStarted=$true
+  $script:HistoryRecoveryCompletionCallback={param($reason,$seen,$target,$newCount)$script:RecoveryCompletionFixture=('{0}|{1}|{2}|{3}' -f $reason,$seen,$target,$newCount)}
+  Stop-HistoryRecovery 'user-cancel'
+  if($script:RecoveryCompletionFixture -ne 'user-cancel|1|6|0'){throw "Recovery cancel callback did not update its result: $script:RecoveryCompletionFixture"}
+  $recoveryLog=($script:WindowsTestLog -join "`n")
+  if($recoveryLog -notmatch 'history recovery stopped reason=user-cancel' -or $recoveryLog -notmatch 'completion callback executed thread='){throw 'Recovery cancel callback execution was not logged'}
+  Write-Host 'PASS: recovery cancel callback completes synchronously and records UI-thread execution'
+} finally {
+  $script:WindowsTestLog=$null
+  Remove-Item $recoveryTemp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # History timestamp regression: a local DateTime must not receive another
-# timezone conversion, and messageTimestamp is authoritative over bad capturedAt.
+# timezone conversion, and a valid source message timestamp wins over receipt time.
 $localInput=[datetime]::SpecifyKind([datetime]'2026-12-07 18:03:22',[System.DateTimeKind]::Local)
 $localOut=Convert-NonoHistoryDate $localInput ([datetime]::MinValue)
 if($localOut.Ticks -ne $localInput.Ticks){throw 'Local history timestamp shifted during conversion'}
+$reference=[datetime]::SpecifyKind([datetime]'2026-12-12 18:00:00',[System.DateTimeKind]::Local)
+$displayToday=Convert-NonoMessageTimestamp '오늘 오후 4:30' $reference ([datetime]::MinValue)
+$displayExpected=[datetime]::SpecifyKind([datetime]'2026-12-12 16:30:00',[System.DateTimeKind]::Local)
+if($displayToday.Ticks -ne $displayExpected.Ticks){throw "Visible Korean ChatGPT time was not parsed: $displayToday"}
+$displayYesterday=Convert-NonoMessageTimestamp '어제 오전 12:05' $reference ([datetime]::MinValue)
+$yesterdayExpected=[datetime]::SpecifyKind([datetime]'2026-12-11 00:05:00',[System.DateTimeKind]::Local)
+if($displayYesterday.Ticks -ne $yesterdayExpected.Ticks){throw "Relative Korean ChatGPT time was not parsed: $displayYesterday"}
+$displayExplicit=Convert-NonoMessageTimestamp '2026년 12월 12일 오후 3:00' $reference ([datetime]::MinValue)
+$explicitExpected=[datetime]::SpecifyKind([datetime]'2026-12-12 15:00:00',[System.DateTimeKind]::Local)
+if($displayExplicit.Ticks -ne $explicitExpected.Ticks){throw "Explicit Korean date and time was not parsed: $displayExplicit"}
+$fallbackTime=Convert-NonoMessageTimestamp 'not a message timestamp' $reference ([datetime]::MinValue)
+if($fallbackTime -ne [datetime]::MinValue){throw 'Invalid source timestamp did not use the supplied fallback'}
 $bad=[pscustomobject]@{
   capturedAt='2026-12-08T03:03:22+09:00'
   messageTimestamp='2026-12-07T08:01:38Z'
 }
 $effective=Get-HistoryRecordCapturedAt $bad ([datetime]::MinValue)
 $expected=Convert-NonoHistoryDate '2026-12-08T03:03:22+09:00' ([datetime]::MinValue)
-if($effective.Ticks -ne $expected.Ticks){throw 'History record did not prefer safe capturedAt over content-derived messageTimestamp'}
+if($effective.Ticks -ne $expected.Ticks){throw 'History record did not prefer the verified capturedAt value'}
 
 $repairTemp=Join-Path ([IO.Path]::GetTempPath()) ('NonoRepair_'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $repairTemp | Out-Null
@@ -449,7 +578,7 @@ try{
   Set-HistoryPinned (Join-Path $retainTemp 'pinned.json') $false
   $pinObj=Get-Content (Join-Path $retainTemp 'pinned.json') -Raw -Encoding UTF8 | ConvertFrom-Json
   if(Test-HistoryPinnedRecord $pinObj){throw 'History preserve toggle did not clear pinned state'}
-  Write-Host 'PASS: local timestamp no-double-conversion, safe capturedAt priority, retention delete/preserve'
+  Write-Host 'PASS: Korean/ISO source timestamp parsing, local no-double-conversion, capturedAt priority, retention delete/preserve'
 } finally {Remove-Item $retainTemp -Recurse -Force -ErrorAction SilentlyContinue}
 
 # Notification identity regression: different message IDs survive identical
@@ -602,7 +731,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.46'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.47'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -625,7 +754,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.46'''){throw 'v1.4.46 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.47'''){throw 'v1.4.47 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
