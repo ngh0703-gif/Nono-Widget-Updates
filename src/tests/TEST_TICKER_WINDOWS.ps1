@@ -12,6 +12,7 @@ $needed=@(
   'Test-NonoLeadingPartMarker','Test-NonoBriefingContent','Test-HistoryRecordRegularBriefing','Get-HistoryTickerExcludedParts','Get-HistoryTickerSummaryLines',
   'Convert-NonoHistoryDate','Convert-NonoMessageTimestamp','Get-HistoryRecordCapturedAt','Test-HistoryPinnedRecord','Set-HistoryPinned','Repair-HistoryTimestamps','Invoke-HistoryRetentionCleanup',
   'Set-HistoryRecoveryStatus','Get-HistoryRecoveryTargetCount','Get-HistoryRecoveryCandidateKey','Process-HistoryRecoveryBatch','Stop-HistoryRecovery','Invoke-HistoryRecoveryCallback','Update-HistoryEntrySourceTimestamp','Test-NonoSystemShutdownClose',
+  'Get-HistoryRecoveryUiObjectType','Test-HistoryRecoveryUiContext','Update-HistoryRecoveryProgressUi','Complete-HistoryRecoveryUi','Reset-HistoryRecoveryUiResult',
   'Get-TickerBriefingRecords','Select-TickerBriefingWindow','Get-BriefingTickerItems','Get-TickerPoolManageRows',
   'Get-TickerSpeedValues','Get-NextTickerIndex','Set-CurrentTickerIndex','Fill-HistoryBoardGrid',
   'Get-NonoHash','Get-NonoEventKey','Test-AndRememberNonoEvent','Test-HistoryMatch','Save-HistoryEntry','Accept-NonoRaw',
@@ -31,6 +32,47 @@ function Set-MainSummaryHtml {}
 function Save-Settings {}
 function Set-Unread([bool]$Value) {}
 function Refresh-TickersAfterLiveBriefing {}
+
+# Exercise the production HistoryBoard callback helpers against actual WinForms
+# types. This catches accidental dynamic-scope values in place of controls.
+$script:WindowsTestLog=New-Object 'System.Collections.Generic.List[string]'
+$script:HistoryRecoveryLoadRowsCalls=0
+$uiTestDialog=New-Object System.Windows.Forms.Form
+$uiTestButton=New-Object System.Windows.Forms.Button
+$uiTestCount=New-Object System.Windows.Forms.Label
+$uiTestTimer=New-Object System.Windows.Forms.Timer
+$uiTestLoadRows={ $script:HistoryRecoveryLoadRowsCalls++ }
+$uiTestContext=[pscustomobject]@{
+  Dialog=$uiTestDialog
+  RecoverButton=$uiTestButton
+  CountLabel=$uiTestCount
+  LoadRows=$uiTestLoadRows
+  ResultTimer=$uiTestTimer
+}
+try{
+  if(-not (Test-HistoryRecoveryUiContext 'test' $uiTestContext)){throw 'Valid WinForms UI context was rejected'}
+  if(-not (Update-HistoryRecoveryProgressUi $uiTestContext 2 6 1 '이전 기록 탐색' 22 22)){throw 'Recovery progress UI update failed'}
+  if($uiTestButton.Text -ne '복구 취소' -or $uiTestCount.Text -ne 'DOM 22 · 후보 22 · 확인 2/6 · 신규 1 · 이전 기록 탐색'){throw 'Recovery progress text was not applied to the explicit controls'}
+  if(-not (Complete-HistoryRecoveryUi $uiTestContext 'target-reached' 6 6 1)){throw 'Recovery completion UI update failed'}
+  if($uiTestButton.Text -ne '완료 · 추가 1개' -or $uiTestCount.Text -ne '복구 완료 · 확인 6/6 · 신규 1'){throw 'Recovery completion state was not applied'}
+  if(-not $uiTestButton.Enabled -or -not $uiTestTimer.Enabled -or $script:HistoryRecoveryLoadRowsCalls -ne 1){throw 'Completion did not enable the button, start the result timer, and refresh rows'}
+  if(-not (Complete-HistoryRecoveryUi $uiTestContext 'user-cancel' 3 6 1)){throw 'Recovery cancel UI update failed'}
+  if($uiTestButton.Text -ne '취소 · 신규 1개' -or $uiTestCount.Text -ne '복구 취소 · 확인 3/6 · 신규 1'){throw 'Recovery cancel state was not applied'}
+  if(-not (Reset-HistoryRecoveryUiResult $uiTestContext)){throw 'Recovery result timer reset UI update failed'}
+  if($uiTestButton.Text -ne '누락 복구' -or $script:HistoryRecoveryLoadRowsCalls -ne 3){throw 'Recovery result timer did not restore the button and refresh rows'}
+  $validTypeLog=($script:WindowsTestLog -join "`n")
+  if($validTypeLog -notmatch 'RecoverButtonType=System\.Windows\.Forms\.Button' -or $validTypeLog -notmatch 'CountLabelType=System\.Windows\.Forms\.Label'){throw 'Recovery callbacks did not log the actual WinForms control types'}
+  $invalidContext=[pscustomobject]@{Dialog=$uiTestDialog;RecoverButton=$uiTestCount;CountLabel=$uiTestButton;LoadRows='not-a-scriptblock';ResultTimer=$uiTestTimer}
+  if(Test-HistoryRecoveryUiContext 'test-invalid' $invalidContext){throw 'Invalid HistoryBoard UI context was accepted'}
+  $invalidTypeLog=($script:WindowsTestLog -join "`n")
+  if($invalidTypeLog -notmatch 'RecoverButtonType=System\.Windows\.Forms\.Label' -or $invalidTypeLog -notmatch 'rejected invalid UI context'){throw 'Invalid recovery UI control types were not diagnosed'}
+  Write-Host 'PASS: explicit HistoryBoard UI context updates progress/completion/cancel, refreshes rows, and logs control types'
+} finally {
+  try{$uiTestTimer.Stop();$uiTestTimer.Dispose()}catch{}
+  try{$uiTestDialog.Dispose()}catch{}
+  $script:HistoryRecoveryLoadRowsCalls=0
+  $script:WindowsTestLog=$null
+}
 
 # This calls the production splitter extracted from NonoWidget.ps1.  Keep the
 # explicit marker list identical to the WebView2 JavaScript marker contract.
@@ -89,7 +131,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.47 keeps the v1.4.46 independent top-level taskbar behavior intact.
+# v1.4.48 keeps the v1.4.47 independent top-level taskbar behavior intact.
 # v1.4.46 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
@@ -127,7 +169,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.47'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.48'"){throw 'v1.4.48 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -167,7 +209,7 @@ if($sourceText -notmatch 'System\.Drawing\.Size\(320,150\)' -or $sourceText -not
 if($sourceText -notmatch '\$close=New-Object System\.Windows\.Forms\.Label' -or $sourceText -notmatch 'ContentAlignment\]::MiddleCenter'){throw 'Messenger centered close-label contract missing'}
 if($sourceText -notmatch 'MessengerPopupX=\[int\]\$script:S\.MessengerPopupX' -or $sourceText -notmatch 'MessengerPopupHeight=\[int\]\$script:S\.MessengerPopupHeight'){throw 'Messenger settings persistence contract missing'}
 if($sourceText -notmatch '\$popup\.Add_Move' -or $sourceText -notmatch '\$popup\.Add_ResizeEnd'){throw 'Messenger live geometry persistence contract missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.47'''){throw 'v1.4.47 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.48'''){throw 'v1.4.48 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -211,15 +253,15 @@ if($sourceText -notmatch 'function Invoke-HistoryRecoveryPump' -or $sourceText -
 if($sourceText -match '__NONO_WV2_OBSERVER_V033__\)\{window\.__NONO_WV2_OBSERVER_V033__\.disconnect' -or $sourceText -match 'WebView2 auto payload suppressed during history recovery'){throw 'Recovery must keep live briefing payloads eligible for persistence'}
 if($sourceText -notmatch '\$allow=\(\$script:WebView2BaselineReady -and -not \$script:HistoryRecoveryStarted\)' -or $sourceText -notmatch '\[bool\]\$PersistBriefing=\$false' -or $sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Briefing persistence must not depend on notification/recovery state'}
 if($sourceText -notmatch 'Read-WebViewLatest \$false 15000 \$true'){throw 'Startup baseline read must persist an existing regular briefing'}
-if($sourceText -match 'if\(-\$dlg\.IsDisposed\)' -or $sourceText -notmatch 'if\(-not \$dlg\.IsDisposed\)'){throw 'History recovery UI callbacks must update while their form is open'}
+if($sourceText -notmatch '\$historyRecoveryUiContext=\[pscustomobject\]@\{' -or $sourceText -notmatch 'Update-HistoryRecoveryProgressUi \$historyRecoveryUiContext' -or $sourceText -notmatch 'Complete-HistoryRecoveryUi \$historyRecoveryUiContext'){throw 'History recovery callbacks must use the explicit HistoryBoard UI context'}
 if($sourceText -notmatch 'function Repair-HistoryRecoveryDom' -or $sourceText -notmatch 'HistoryRecoveryNextActionAt' -or $sourceText -notmatch '이전 기록 로딩 대기'){throw 'Recovery DOM repair/settle contract missing'}
-if(-not $sourceText.Contains('DOM 0 · 후보 0 · 확인 0/') -or -not $sourceText.Contains("$" + "count.Text=('DOM '+$" + "domCount+' · 후보 '+$" + "candidateCount+' · 확인 '+$" + "seen+'/'+$" + "target+' · 신규 '+$" + "newCount+$" + "suffix)")){throw 'Recovery visible DOM/candidate diagnostics missing'}
+if(-not $sourceText.Contains('DOM 0 · 후보 0 · 확인 0/') -or $sourceText -notmatch "\$Context\.CountLabel\.Text=\('DOM '\+\$DomCount\+.*\$Seen/\+\$Target\+.*\$NewCount\+\$suffix\)"){throw 'Recovery visible DOM/candidate diagnostics missing'}
 if($sourceText -notmatch 'data-turn="assistant"' -or $sourceText -notmatch 'conversation-turn-'){throw 'Recovery broadened DOM selector contract missing'}
 if($sourceText -notmatch "Stop-HistoryRecovery 'time-limit'"){throw 'Recovery hard time limit missing'}
 if($sourceText -notmatch 'HistoryRecoveryProgressCallback'){throw 'Recovery progress callback missing'}
-if(-not $sourceText.Contains("$" + "recover.Text='복구 취소'")){throw 'Recovery cancel-button state missing'}
-if(-not $sourceText.Contains("$" + "count.Text=('DOM '+$" + "domCount+' · 후보 '+$" + "candidateCount+' · 확인 '+$" + "seen+'/'+$" + "target+' · 신규 '+$" + "newCount+$" + "suffix)")){throw 'Recovery DOM/candidate progress text missing'}
-if(-not $sourceText.Contains("$" + "recover.Text=('완료 · 추가 '+$" + "newCount+'개')")){throw 'Recovery completion result text missing'}
+if($sourceText -notmatch "\$Context\.RecoverButton\.Text='복구 취소'" -or $sourceText -notmatch "\$Context\.RecoverButton\.Text=\('완료 · 추가 '\+\$NewCount\+'개'\)"){throw 'Recovery progress/completion button states missing'}
+if($sourceText -notmatch "\$Context\.RecoverButton\.Text=\('취소 · 신규 '\+\$NewCount\+'개'\)"){throw 'Recovery cancel result text missing'}
+if($sourceText -notmatch "\$Context\.CountLabel\.Text=\('DOM '\+\$DomCount" -or $sourceText -notmatch 'Reset-HistoryRecoveryUiResult \$historyRecoveryUiContext'){throw 'Recovery progress/timer UI context updates missing'}
 if($sourceText -notmatch 'HistoryRecoveryCompletionCallback'){throw 'History recovery completion refresh hook missing'}
 if($sourceText -notmatch 'HistoryRecoveryNewCount'){throw 'Recovery new-item counter missing'}
 if($sourceText -notmatch 'HistoryRecoverySyncTickerCount'){throw 'Recovery/ticker count sync setting missing'}
@@ -731,7 +773,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.47'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.48'"){throw 'v1.4.48 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -754,7 +796,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.47'''){throw 'v1.4.47 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.48'''){throw 'v1.4.48 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}

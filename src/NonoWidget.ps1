@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.47'
-$script:AppVersion='1.4.47'
+Trace 'START 1.4.48'
+$script:AppVersion='1.4.48'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -1015,6 +1015,111 @@ function Invoke-HistoryRecoveryCallback([string]$Kind,[scriptblock]$Callback,[ob
         return $true
     }catch{
         Log ('history recovery '+$Kind+' callback failed: '+$_.Exception.ToString())
+        return $false
+    }
+}
+
+function Get-HistoryRecoveryUiObjectType([object]$Value) {
+    if($null -eq $Value){return '<null>'}
+    try{return [string]$Value.GetType().FullName}catch{return '<unavailable>'}
+}
+
+function Test-HistoryRecoveryUiContext([string]$Kind,[object]$Context) {
+    $dialog=$null;$recoverButton=$null;$countLabel=$null;$loadRows=$null;$resultTimer=$null
+    try{$dialog=$Context.Dialog}catch{}
+    try{$recoverButton=$Context.RecoverButton}catch{}
+    try{$countLabel=$Context.CountLabel}catch{}
+    try{$loadRows=$Context.LoadRows}catch{}
+    try{$resultTimer=$Context.ResultTimer}catch{}
+
+    $invokeRequired='unavailable'
+    try{$invokeRequired=[string][bool]$dialog.InvokeRequired}catch{}
+    Log ('history recovery '+$Kind+' callback UI types ContextType='+ (Get-HistoryRecoveryUiObjectType $Context) +
+        ' DialogType='+(Get-HistoryRecoveryUiObjectType $dialog) +
+        ' RecoverButtonType='+(Get-HistoryRecoveryUiObjectType $recoverButton) +
+        ' CountLabelType='+(Get-HistoryRecoveryUiObjectType $countLabel) +
+        ' LoadRowsType='+(Get-HistoryRecoveryUiObjectType $loadRows) +
+        ' ResultTimerType='+(Get-HistoryRecoveryUiObjectType $resultTimer) +
+        ' ThreadId='+[System.Threading.Thread]::CurrentThread.ManagedThreadId +
+        ' DialogInvokeRequired='+$invokeRequired)
+
+    $valid=($Context -is [System.Management.Automation.PSCustomObject] -and
+        $dialog -is [System.Windows.Forms.Form] -and
+        $recoverButton -is [System.Windows.Forms.Button] -and
+        $countLabel -is [System.Windows.Forms.Label] -and
+        $loadRows -is [scriptblock] -and
+        $resultTimer -is [System.Windows.Forms.Timer])
+    if(-not $valid){
+        Log ('history recovery '+$Kind+' callback rejected invalid UI context')
+        return $false
+    }
+    return $true
+}
+
+function Update-HistoryRecoveryProgressUi([object]$Context,[int]$Seen,[int]$Target,[int]$NewCount,[string]$Stage,[int]$DomCount,[int]$CandidateCount) {
+    if(-not (Test-HistoryRecoveryUiContext 'progress' $Context)){return $false}
+    try{
+        if($Context.Dialog.IsDisposed -or $Context.Dialog.Disposing){return $false}
+        if($Context.Dialog.InvokeRequired){
+            Log 'history recovery progress callback reached a non-UI thread; update skipped'
+            return $false
+        }
+        $Context.RecoverButton.Text='복구 취소'
+        $suffix=if([string]::IsNullOrWhiteSpace($Stage)){''}else{' · '+$Stage}
+        $Context.CountLabel.Text=('DOM '+$DomCount+' · 후보 '+$CandidateCount+' · 확인 '+$Seen+'/'+$Target+' · 신규 '+$NewCount+$suffix)
+        return $true
+    }catch{
+        Log ('history recovery progress callback failed: '+$_.Exception.ToString())
+        return $false
+    }
+}
+
+function Complete-HistoryRecoveryUi([object]$Context,[string]$Reason,[int]$Seen,[int]$Target,[int]$NewCount) {
+    if(-not (Test-HistoryRecoveryUiContext 'completion' $Context)){return $false}
+    try{
+        if($Context.Dialog.IsDisposed -or $Context.Dialog.Disposing){return $false}
+        if($Context.Dialog.InvokeRequired){
+            Log 'history recovery completion callback reached a non-UI thread; update skipped'
+            return $false
+        }
+        $Context.RecoverButton.Enabled=$true
+        try{
+            $loadRowsCallback=[scriptblock]$Context.LoadRows
+            & $loadRowsCallback
+        }catch{Log ('history recovery completion list refresh failed: '+$_.Exception.ToString())}
+        if($Reason -eq 'user-cancel'){
+            $Context.RecoverButton.Text=('취소 · 신규 '+$NewCount+'개')
+            $Context.CountLabel.Text=('복구 취소 · 확인 '+$Seen+'/'+$Target+' · 신규 '+$NewCount)
+        }elseif($Reason -eq 'target-reached' -or $Reason -eq 'confirmed-history-end'){
+            $Context.RecoverButton.Text=('완료 · 추가 '+$NewCount+'개')
+            $Context.CountLabel.Text=('복구 완료 · 확인 '+$Seen+'/'+$Target+' · 신규 '+$NewCount)
+        }else{
+            $Context.RecoverButton.Text='복구 종료'
+            $Context.CountLabel.Text=('복구 종료 · '+$Reason+' · 확인 '+$Seen+'/'+$Target+' · 신규 '+$NewCount)
+        }
+        try{$Context.ResultTimer.Stop();$Context.ResultTimer.Start()}catch{Log ('history recovery result timer start failed: '+$_.Exception.ToString())}
+        return $true
+    }catch{
+        Log ('history recovery completion callback failed: '+$_.Exception.ToString())
+        return $false
+    }
+}
+
+function Reset-HistoryRecoveryUiResult([object]$Context) {
+    if(-not (Test-HistoryRecoveryUiContext 'result-timer' $Context)){return $false}
+    try{
+        $Context.ResultTimer.Stop()
+        if($Context.Dialog.IsDisposed -or $Context.Dialog.Disposing){return $false}
+        if($Context.Dialog.InvokeRequired){
+            Log 'history recovery result timer callback reached a non-UI thread; update skipped'
+            return $false
+        }
+        $Context.RecoverButton.Text='누락 복구'
+        $loadRowsCallback=[scriptblock]$Context.LoadRows
+        & $loadRowsCallback
+        return $true
+    }catch{
+        Log ('history board recovery result timer failed: '+$_.Exception.ToString())
         return $false
     }
 }
@@ -5736,19 +5841,22 @@ function Show-HistoryBoard([string]$SelectPath='') {
     })
     $historyRecoveryResultTimer=New-Object System.Windows.Forms.Timer
     $historyRecoveryResultTimer.Interval=4500
+    $historyRecoveryUiContext=[pscustomobject]@{
+        Dialog=$dlg
+        RecoverButton=$recover
+        CountLabel=$count
+        LoadRows=$loadRows.GetNewClosure()
+        ResultTimer=$historyRecoveryResultTimer
+    }
     $historyRecoveryResultTimer.Add_Tick({
-        try{
-            $historyRecoveryResultTimer.Stop()
-            if(-not $dlg.IsDisposed){
-                $recover.Text='누락 복구'
-                & $loadRows
-            }
-        }catch{Log ('history board recovery result timer failed: '+$_.Exception.ToString())}
-    })
+        [void](Reset-HistoryRecoveryUiResult $historyRecoveryUiContext)
+    }.GetNewClosure())
 
     $recover.Add_Click({
         try{
             if($script:HistoryRecoveryStarted){
+                $recover.Text='취소 중…'
+                $count.Text=('복구 취소 중 · 확인 '+$script:HistoryRecoverySeen.Count+'/'+$script:HistoryRecoveryTarget+' · 신규 '+$script:HistoryRecoveryNewCount)
                 Stop-HistoryRecovery 'user-cancel'
                 return
             }
@@ -5773,30 +5881,13 @@ function Show-HistoryBoard([string]$SelectPath='') {
             Stop-HistoryRecovery 'manual-restart'
 
             $script:HistoryRecoveryProgressCallback={
-                param($seen,$target,$assistantCount,$scrolls,$newCount,$stage,$domCount=0,$candidateCount=0,$itemCount=0,$selectorCount=0,$articleCount=0,$turnCount=0,$pageUrl='')
-                if($dlg.IsDisposed -or $dlg.Disposing){return}
-                $recover.Text='복구 취소'
-                $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
-                $count.Text=('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
+                param($progressSeen,$progressTarget,$progressAssistantCount,$progressScrolls,$progressNewCount,$progressStage,$progressDomCount=0,$progressCandidateCount=0,$progressItemCount=0,$progressSelectorCount=0,$progressArticleCount=0,$progressTurnCount=0,$progressPageUrl='')
+                [void](Update-HistoryRecoveryProgressUi $historyRecoveryUiContext $progressSeen $progressTarget $progressNewCount $progressStage $progressDomCount $progressCandidateCount)
             }.GetNewClosure()
 
             $script:HistoryRecoveryCompletionCallback={
-                param($reason,$seen,$target,$newCount)
-                if($dlg.IsDisposed -or $dlg.Disposing){return}
-                $recover.Enabled=$true
-                & $loadRows
-                if($reason -eq 'user-cancel'){
-                    $recover.Text=('취소 · 신규 '+$newCount+'개')
-                    $count.Text=('복구 취소 · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
-                }elseif($reason -eq 'target-reached' -or $reason -eq 'confirmed-history-end'){
-                    $recover.Text=('완료 · 추가 '+$newCount+'개')
-                    $count.Text=('복구 완료 · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
-                }else{
-                    $recover.Text='복구 종료'
-                    $count.Text=('복구 종료 · '+$reason+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount)
-                }
-                $historyRecoveryResultTimer.Stop()
-                $historyRecoveryResultTimer.Start()
+                param($completionReason,$completionSeen,$completionTarget,$completionNewCount)
+                [void](Complete-HistoryRecoveryUi $historyRecoveryUiContext $completionReason $completionSeen $completionTarget $completionNewCount)
             }.GetNewClosure()
 
             $script:HistoryRecoveryCallbackOwner=$dlg

@@ -266,7 +266,11 @@ class TickerContractTests(unittest.TestCase):
 
     def test_history_recovery_callbacks_update_while_dialog_is_open(self):
         self.assertNotIn("if(-$dlg.IsDisposed)", SOURCE)
-        self.assertIn("if(-not $dlg.IsDisposed)", SOURCE)
+        self.assertIn("if($Context.Dialog.IsDisposed -or $Context.Dialog.Disposing)", SOURCE)
+        self.assertIn("$Context.RecoverButton.Text", SOURCE)
+        self.assertIn("$Context.CountLabel.Text", SOURCE)
+        self.assertIn("$Context.LoadRows", SOURCE)
+        self.assertIn("$Context.ResultTimer", SOURCE)
         self.assertIn("15:00 and 16:30 observer fixtures", WINDOWS_TEST)
         self.assertIn("nono-20261212-1500", WINDOWS_TEST)
         self.assertIn("nono-20261212-1630", WINDOWS_TEST)
@@ -311,10 +315,16 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("if(-not $script:WebView2Connected){ return }", body)
 
     def test_recovery_history_button_shows_progress(self):
-        self.assertIn("$recover.Text='복구 취소'", SOURCE)
-        self.assertIn("$count.Text=('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)", SOURCE)
-        self.assertIn("$recover.Text=('완료 · 추가 '+$newCount+'개')", SOURCE)
-        self.assertIn("$recover.Text=('취소 · 신규 '+$newCount+'개')", SOURCE)
+        self.assertIn("$historyRecoveryUiContext=[pscustomobject]@{", SOURCE)
+        for key in ("Dialog=$dlg", "RecoverButton=$recover", "CountLabel=$count", "LoadRows=$loadRows.GetNewClosure()", "ResultTimer=$historyRecoveryResultTimer"):
+            self.assertIn(key, SOURCE)
+        self.assertIn("RecoverButtonType=", SOURCE)
+        self.assertIn("CountLabelType=", SOURCE)
+        self.assertIn("DialogInvokeRequired=", SOURCE)
+        self.assertIn("$Context.RecoverButton.Text='복구 취소'", SOURCE)
+        self.assertIn("$Context.CountLabel.Text=('DOM '+$DomCount+' · 후보 '+$CandidateCount+' · 확인 '+$Seen+'/'+$Target+' · 신규 '+$NewCount+$suffix)", SOURCE)
+        self.assertIn("$Context.RecoverButton.Text=('완료 · 추가 '+$NewCount+'개')", SOURCE)
+        self.assertIn("$Context.RecoverButton.Text=('취소 · 신규 '+$NewCount+'개')", SOURCE)
         self.assertIn("$historyRecoveryResultTimer.Interval=4500", SOURCE)
         self.assertIn("Invoke-HistoryRecoveryCallback 'completion'", SOURCE)
         self.assertIn("Log ('history recovery '+$callbackKind+' callback failed:", SOURCE)
@@ -322,15 +332,26 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("'+$callbackKind+' callback executed thread=", SOURCE)
         self.assertIn("$owner.InvokeRequired", SOURCE)
         self.assertIn("$owner.BeginInvoke($action)", SOURCE)
-        completion = re.search(r"\$script:HistoryRecoveryCompletionCallback=\{\s*param\(\$reason,\$seen,\$target,\$newCount\)(?P<body>.*?)\n\s*\}\.GetNewClosure\(\)", SOURCE, re.S)
-        self.assertIsNotNone(completion)
-        self.assertIn("& $loadRows", completion.group("body"))
-        self.assertNotIn("catch{}", completion.group("body"))
+        for variable in ("HistoryRecoveryProgressCallback", "HistoryRecoveryCompletionCallback"):
+            callback = re.search(rf"\$script:{variable}=\{{(?P<body>.*?)\n\s*\}}\.GetNewClosure\(\)", SOURCE, re.S)
+            self.assertIsNotNone(callback)
+            body = callback.group("body")
+            self.assertIn("$historyRecoveryUiContext", body)
+            self.assertNotRegex(body, r"\$(?:dlg|recover|count|loadRows|historyRecoveryResultTimer)\.(?:Text|Enabled|Stop|Start)")
+            self.assertNotIn("& $loadRows", body)
+            self.assertNotIn("catch{}", body)
+        timer_callback = re.search(r"\$historyRecoveryResultTimer\.Add_Tick\(\{(?P<body>.*?)\}\.GetNewClosure\(\)\)", SOURCE, re.S)
+        self.assertIsNotNone(timer_callback)
+        self.assertIn("Reset-HistoryRecoveryUiResult $historyRecoveryUiContext", timer_callback.group("body"))
+        self.assertIn("$recover.Text='취소 중…'", SOURCE)
+        self.assertIn("function Update-HistoryRecoveryProgressUi", SOURCE)
+        self.assertIn("function Complete-HistoryRecoveryUi", SOURCE)
+        self.assertIn("function Reset-HistoryRecoveryUiResult", SOURCE)
 
     def test_recovery_diagnostics_are_visible_in_history_board(self):
         self.assertIn("DOM 0 · 후보 0 · 확인 0/", SOURCE)
-        self.assertIn("param($seen,$target,$assistantCount,$scrolls,$newCount,$stage,$domCount=0,$candidateCount=0", SOURCE)
-        self.assertIn("'DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '", SOURCE)
+        self.assertIn("param($progressSeen,$progressTarget,$progressAssistantCount,$progressScrolls,$progressNewCount,$progressStage,$progressDomCount=0,$progressCandidateCount=0", SOURCE)
+        self.assertIn("'DOM '+$DomCount+' · 후보 '+$CandidateCount+' · 확인 '", SOURCE)
         self.assertIn("history recovery DOM has messages but no briefing candidate; continue scrolling", SOURCE)
         self.assertIn("$briefingMatches -gt 0 -and $elapsed -ge 6", SOURCE)
 
@@ -646,7 +667,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.47'", SOURCE)
+        self.assertIn("Trace 'START 1.4.48'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -921,7 +942,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.47'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.48'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
