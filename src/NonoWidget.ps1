@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.48'
-$script:AppVersion='1.4.48'
+Trace 'START 1.4.49'
+$script:AppVersion='1.4.49'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -563,6 +563,7 @@ $script:HistoryRecoveryTarget = 1
 $script:HistoryRecoveryCompletionCallback = $null
 $script:HistoryRecoveryProgressCallback = $null
 $script:HistoryRecoveryCallbackOwner = $null
+$script:HistoryRecoveryUiContext = $null
 $script:HistoryRecoveryConnectionMisses = 0
 $script:HistoryRecoveryBatchMisses = 0
 $script:HistoryRecoveryStartedAt = [datetime]::MinValue
@@ -5841,7 +5842,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
     })
     $historyRecoveryResultTimer=New-Object System.Windows.Forms.Timer
     $historyRecoveryResultTimer.Interval=4500
-    $historyRecoveryUiContext=[pscustomobject]@{
+    $script:HistoryRecoveryUiContext=[pscustomobject]@{
         Dialog=$dlg
         RecoverButton=$recover
         CountLabel=$count
@@ -5849,8 +5850,9 @@ function Show-HistoryBoard([string]$SelectPath='') {
         ResultTimer=$historyRecoveryResultTimer
     }
     $historyRecoveryResultTimer.Add_Tick({
-        [void](Reset-HistoryRecoveryUiResult $historyRecoveryUiContext)
-    }.GetNewClosure())
+        if($null -eq $script:HistoryRecoveryUiContext){return}
+        [void](Reset-HistoryRecoveryUiResult $script:HistoryRecoveryUiContext)
+    })
 
     $recover.Add_Click({
         try{
@@ -5882,13 +5884,15 @@ function Show-HistoryBoard([string]$SelectPath='') {
 
             $script:HistoryRecoveryProgressCallback={
                 param($progressSeen,$progressTarget,$progressAssistantCount,$progressScrolls,$progressNewCount,$progressStage,$progressDomCount=0,$progressCandidateCount=0,$progressItemCount=0,$progressSelectorCount=0,$progressArticleCount=0,$progressTurnCount=0,$progressPageUrl='')
-                [void](Update-HistoryRecoveryProgressUi $historyRecoveryUiContext $progressSeen $progressTarget $progressNewCount $progressStage $progressDomCount $progressCandidateCount)
-            }.GetNewClosure()
+                if($null -eq $script:HistoryRecoveryUiContext){return}
+                [void](Update-HistoryRecoveryProgressUi $script:HistoryRecoveryUiContext $progressSeen $progressTarget $progressNewCount $progressStage $progressDomCount $progressCandidateCount)
+            }
 
             $script:HistoryRecoveryCompletionCallback={
                 param($completionReason,$completionSeen,$completionTarget,$completionNewCount)
-                [void](Complete-HistoryRecoveryUi $historyRecoveryUiContext $completionReason $completionSeen $completionTarget $completionNewCount)
-            }.GetNewClosure()
+                if($null -eq $script:HistoryRecoveryUiContext){return}
+                [void](Complete-HistoryRecoveryUi $script:HistoryRecoveryUiContext $completionReason $completionSeen $completionTarget $completionNewCount)
+            }
 
             $script:HistoryRecoveryCallbackOwner=$dlg
             Start-HistoryRecovery
@@ -6061,13 +6065,15 @@ function Show-HistoryBoard([string]$SelectPath='') {
     $grid.Add_ColumnDisplayIndexChanged($scheduleHistoryLayoutSave)
 
     $dlg.Add_FormClosing({
+        param($sender,$e)
         try{
             try{$previewBindTimer.Stop();$previewBindTimer.Dispose()}catch{}
             try{$historyLayoutSaveTimer.Stop();$historyLayoutSaveTimer.Dispose()}catch{}
             try{$historyRecoveryResultTimer.Stop();$historyRecoveryResultTimer.Dispose()}catch{}
             $script:HistoryRecoveryCompletionCallback=$null
             $script:HistoryRecoveryProgressCallback=$null
-            if([object]::ReferenceEquals($script:HistoryRecoveryCallbackOwner,$dlg)){$script:HistoryRecoveryCallbackOwner=$null}
+            if([object]::ReferenceEquals($script:HistoryRecoveryCallbackOwner,$sender)){$script:HistoryRecoveryCallbackOwner=$null}
+            if($null -ne $script:HistoryRecoveryUiContext -and [object]::ReferenceEquals($script:HistoryRecoveryUiContext.Dialog,$sender)){$script:HistoryRecoveryUiContext=$null}
             Save-HistoryBoardLayout $dlg $split $grid
             Save-Settings
         }catch{}
@@ -6087,6 +6093,16 @@ function Show-HistoryBoard([string]$SelectPath='') {
         if($Form.Visible){[void]$dlg.ShowDialog($Form)}
         else{[void]$dlg.ShowDialog()}
     }finally{
+        try{
+            if($null -ne $script:HistoryRecoveryUiContext -and [object]::ReferenceEquals($script:HistoryRecoveryUiContext.Dialog,$dlg)){
+                $script:HistoryRecoveryUiContext=$null
+            }
+            if([object]::ReferenceEquals($script:HistoryRecoveryCallbackOwner,$dlg)){
+                $script:HistoryRecoveryCallbackOwner=$null
+                $script:HistoryRecoveryCompletionCallback=$null
+                $script:HistoryRecoveryProgressCallback=$null
+            }
+        }catch{}
         try{
             if((Test-TickerMiniShown) -and $null -ne $script:TickerMiniForm -and -not $script:TickerMiniForm.IsDisposed){
                 $script:TickerMiniForm.TopMost=$miniWasTop

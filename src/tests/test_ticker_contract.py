@@ -315,7 +315,8 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("if(-not $script:WebView2Connected){ return }", body)
 
     def test_recovery_history_button_shows_progress(self):
-        self.assertIn("$historyRecoveryUiContext=[pscustomobject]@{", SOURCE)
+        self.assertIn("$script:HistoryRecoveryUiContext=[pscustomobject]@{", SOURCE)
+        self.assertNotIn("$historyRecoveryUiContext", SOURCE)
         for key in ("Dialog=$dlg", "RecoverButton=$recover", "CountLabel=$count", "LoadRows=$loadRows.GetNewClosure()", "ResultTimer=$historyRecoveryResultTimer"):
             self.assertIn(key, SOURCE)
         self.assertIn("RecoverButtonType=", SOURCE)
@@ -332,21 +333,28 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("'+$callbackKind+' callback executed thread=", SOURCE)
         self.assertIn("$owner.InvokeRequired", SOURCE)
         self.assertIn("$owner.BeginInvoke($action)", SOURCE)
+        board = re.search(r"function Show-HistoryBoard.*?function Build-NonoDetailHtml", SOURCE, re.S)
+        self.assertIsNotNone(board)
         for variable in ("HistoryRecoveryProgressCallback", "HistoryRecoveryCompletionCallback"):
-            callback = re.search(rf"\$script:{variable}=\{{(?P<body>.*?)\n\s*\}}\.GetNewClosure\(\)", SOURCE, re.S)
+            callback = re.search(rf"\$script:{variable}=\{{(?P<body>.*?)\n\s*\}}", board.group(0), re.S)
             self.assertIsNotNone(callback)
             body = callback.group("body")
-            self.assertIn("$historyRecoveryUiContext", body)
+            self.assertIn("$script:HistoryRecoveryUiContext", body)
+            self.assertNotIn("$historyRecoveryUiContext", body)
+            self.assertNotIn("GetNewClosure", body)
             self.assertNotRegex(body, r"\$(?:dlg|recover|count|loadRows|historyRecoveryResultTimer)\.(?:Text|Enabled|Stop|Start)")
             self.assertNotIn("& $loadRows", body)
             self.assertNotIn("catch{}", body)
-        timer_callback = re.search(r"\$historyRecoveryResultTimer\.Add_Tick\(\{(?P<body>.*?)\}\.GetNewClosure\(\)\)", SOURCE, re.S)
+        timer_callback = re.search(r"\$historyRecoveryResultTimer\.Add_Tick\(\{(?P<body>.*?)\}\)", board.group(0), re.S)
         self.assertIsNotNone(timer_callback)
-        self.assertIn("Reset-HistoryRecoveryUiResult $historyRecoveryUiContext", timer_callback.group("body"))
+        self.assertIn("Reset-HistoryRecoveryUiResult $script:HistoryRecoveryUiContext", timer_callback.group("body"))
+        self.assertNotIn("$historyRecoveryUiContext", timer_callback.group("body"))
         self.assertIn("$recover.Text='취소 중…'", SOURCE)
         self.assertIn("function Update-HistoryRecoveryProgressUi", SOURCE)
         self.assertIn("function Complete-HistoryRecoveryUi", SOURCE)
         self.assertIn("function Reset-HistoryRecoveryUiResult", SOURCE)
+        self.assertIn("HistoryRecoveryUiContext.Dialog,$sender", board.group(0))
+        self.assertIn("$script:HistoryRecoveryUiContext=$null", board.group(0))
 
     def test_recovery_diagnostics_are_visible_in_history_board(self):
         self.assertIn("DOM 0 · 후보 0 · 확인 0/", SOURCE)
@@ -667,7 +675,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.48'", SOURCE)
+        self.assertIn("Trace 'START 1.4.49'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -942,7 +950,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.48'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.49'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
