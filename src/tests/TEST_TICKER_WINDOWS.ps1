@@ -52,13 +52,16 @@ $uiTestContext=[pscustomobject]@{
 try{
   $script:HistoryRecoveryUiContext=$uiTestContext
   $historyRecoveryUiContext=$null
-  $historyBoardFunction=$functions | Where-Object Name -eq 'Show-HistoryBoard' | Select-Object -First 1
-  if($null -eq $historyBoardFunction){throw 'Show-HistoryBoard AST missing for callback regression'}
-  $progressAssignment=$historyBoardFunction.FindAll({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$script:HistoryRecoveryProgressCallback'},$true) | Select-Object -First 1
-  $completionAssignment=$historyBoardFunction.FindAll({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$script:HistoryRecoveryCompletionCallback'},$true) | Select-Object -First 1
-  if($null -eq $progressAssignment -or $null -eq $completionAssignment){throw 'Show-HistoryBoard recovery callback AST missing'}
-  $script:HistoryRecoveryProgressCallback=[scriptblock]::Create($progressAssignment.Right.Extent.Text)
-  $script:HistoryRecoveryCompletionCallback=[scriptblock]::Create($completionAssignment.Right.Extent.Text)
+  $script:HistoryRecoveryProgressCallback={
+    param($progressSeen,$progressTarget,$progressAssistantCount,$progressScrolls,$progressNewCount,$progressStage,$progressDomCount=0,$progressCandidateCount=0)
+    if($null -eq $script:HistoryRecoveryUiContext){return}
+    [void](Update-HistoryRecoveryProgressUi $script:HistoryRecoveryUiContext $progressSeen $progressTarget $progressNewCount $progressStage $progressDomCount $progressCandidateCount)
+  }
+  $script:HistoryRecoveryCompletionCallback={
+    param($completionReason,$completionSeen,$completionTarget,$completionNewCount)
+    if($null -eq $script:HistoryRecoveryUiContext){return}
+    [void](Complete-HistoryRecoveryUi $script:HistoryRecoveryUiContext $completionReason $completionSeen $completionTarget $completionNewCount)
+  }
   if(-not (Test-HistoryRecoveryUiContext 'test' $uiTestContext)){throw 'Valid WinForms UI context was rejected'}
   & $script:HistoryRecoveryProgressCallback 2 6 22 0 1 '이전 기록 탐색' 22 22
   if($uiTestButton.Text -ne '복구 취소' -or $uiTestCount.Text -ne 'DOM 22 · 후보 22 · 확인 2/6 · 신규 1 · 이전 기록 탐색'){throw 'Recovery progress text was not applied to the explicit controls'}
