@@ -1009,8 +1009,14 @@ function Invoke-HistoryRecoveryCallback([string]$Kind,[scriptblock]$Callback,[ob
         Log ('history recovery '+$Kind+' callback skipped; UI owner is disposed')
         return $false
     }
-    & $run $Callback $Arguments $Kind
-    return $true
+    try{
+        & $Callback @Arguments
+        Log ('history recovery '+$Kind+' callback executed thread='+[System.Threading.Thread]::CurrentThread.ManagedThreadId)
+        return $true
+    }catch{
+        Log ('history recovery '+$Kind+' callback failed: '+$_.Exception.ToString())
+        return $false
+    }
 }
 
 function Get-HistoryRecoveryExtractScript([int]$Limit) {
