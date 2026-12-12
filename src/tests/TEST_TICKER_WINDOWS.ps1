@@ -32,6 +32,10 @@ function Set-MainSummaryHtml {}
 function Save-Settings {}
 function Set-Unread([bool]$Value) {}
 function Refresh-TickersAfterLiveBriefing {}
+function Invoke-RecoveryUiCallbackWithLocalShadow([scriptblock]$Callback,[object[]]$Arguments){
+  $historyRecoveryUiContext=$null
+  & $Callback @Arguments
+}
 
 # Exercise the production HistoryBoard callback helpers against actual WinForms
 # types. This catches accidental dynamic-scope values in place of controls.
@@ -52,7 +56,6 @@ $uiTestContext=[pscustomobject]@{
 try{
   $script:HistoryRecoveryUiContext=$uiTestContext
   if($null -eq $script:HistoryRecoveryUiContext){throw 'Script-scoped UI context assignment did not persist'}
-  $historyRecoveryUiContext=$null
   $script:HistoryRecoveryProgressCallback={
     param($progressSeen,$progressTarget,$progressAssistantCount,$progressScrolls,$progressNewCount,$progressStage,$progressDomCount=0,$progressCandidateCount=0)
     Log ('recovery fixture progress script context='+ (Get-HistoryRecoveryUiObjectType $script:HistoryRecoveryUiContext))
@@ -66,12 +69,12 @@ try{
     [void](Complete-HistoryRecoveryUi $script:HistoryRecoveryUiContext $completionReason $completionSeen $completionTarget $completionNewCount)
   }
   if(-not (Test-HistoryRecoveryUiContext 'test' $uiTestContext)){throw 'Valid WinForms UI context was rejected'}
-  & $script:HistoryRecoveryProgressCallback 2 6 22 0 1 '이전 기록 탐색' 22 22
+  Invoke-RecoveryUiCallbackWithLocalShadow $script:HistoryRecoveryProgressCallback @(2,6,22,0,1,'이전 기록 탐색',22,22)
   if($uiTestButton.Text -ne '복구 취소' -or $uiTestCount.Text -ne 'DOM 22 · 후보 22 · 확인 2/6 · 신규 1 · 이전 기록 탐색'){throw ('Recovery progress text mismatch button='+$uiTestButton.Text+' count='+$uiTestCount.Text+' context='+ (Get-HistoryRecoveryUiObjectType $script:HistoryRecoveryUiContext)+' log='+($script:WindowsTestLog -join ' | '))}
-  & $script:HistoryRecoveryCompletionCallback 'target-reached' 6 6 1
+  Invoke-RecoveryUiCallbackWithLocalShadow $script:HistoryRecoveryCompletionCallback @('target-reached',6,6,1)
   if($uiTestButton.Text -ne '완료 · 추가 1개' -or $uiTestCount.Text -ne '복구 완료 · 확인 6/6 · 신규 1'){throw 'Recovery completion state was not applied'}
   if(-not $uiTestButton.Enabled -or -not $uiTestTimer.Enabled -or $script:HistoryRecoveryLoadRowsCalls -ne 1){throw 'Completion did not enable the button, start the result timer, and refresh rows'}
-  & $script:HistoryRecoveryCompletionCallback 'user-cancel' 3 6 1
+  Invoke-RecoveryUiCallbackWithLocalShadow $script:HistoryRecoveryCompletionCallback @('user-cancel',3,6,1)
   if($uiTestButton.Text -ne '취소 · 신규 1개' -or $uiTestCount.Text -ne '복구 취소 · 확인 3/6 · 신규 1'){throw 'Recovery cancel state was not applied'}
   if(-not (Reset-HistoryRecoveryUiResult $uiTestContext)){throw 'Recovery result timer reset UI update failed'}
   if($uiTestButton.Text -ne '누락 복구' -or $script:HistoryRecoveryLoadRowsCalls -ne 3){throw 'Recovery result timer did not restore the button and refresh rows'}
@@ -89,7 +92,6 @@ try{
   $script:HistoryRecoveryUiContext=$null
   $script:HistoryRecoveryProgressCallback=$null
   $script:HistoryRecoveryCompletionCallback=$null
-  $historyRecoveryUiContext=$null
   $script:HistoryRecoveryLoadRowsCalls=0
   $script:WindowsTestLog=$null
 }
