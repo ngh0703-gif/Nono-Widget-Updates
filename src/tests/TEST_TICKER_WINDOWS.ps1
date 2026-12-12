@@ -51,14 +51,17 @@ $uiTestContext=[pscustomobject]@{
 }
 try{
   $script:HistoryRecoveryUiContext=$uiTestContext
+  if($null -eq $script:HistoryRecoveryUiContext){throw 'Script-scoped UI context assignment did not persist'}
   $historyRecoveryUiContext=$null
   $script:HistoryRecoveryProgressCallback={
     param($progressSeen,$progressTarget,$progressAssistantCount,$progressScrolls,$progressNewCount,$progressStage,$progressDomCount=0,$progressCandidateCount=0)
+    Log ('recovery fixture progress script context='+ (Get-HistoryRecoveryUiObjectType $script:HistoryRecoveryUiContext))
     if($null -eq $script:HistoryRecoveryUiContext){return}
     [void](Update-HistoryRecoveryProgressUi $script:HistoryRecoveryUiContext $progressSeen $progressTarget $progressNewCount $progressStage $progressDomCount $progressCandidateCount)
   }
   $script:HistoryRecoveryCompletionCallback={
     param($completionReason,$completionSeen,$completionTarget,$completionNewCount)
+    Log ('recovery fixture completion script context='+ (Get-HistoryRecoveryUiObjectType $script:HistoryRecoveryUiContext))
     if($null -eq $script:HistoryRecoveryUiContext){return}
     [void](Complete-HistoryRecoveryUi $script:HistoryRecoveryUiContext $completionReason $completionSeen $completionTarget $completionNewCount)
   }
