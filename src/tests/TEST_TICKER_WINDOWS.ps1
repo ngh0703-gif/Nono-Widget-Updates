@@ -24,6 +24,7 @@ foreach($name in $needed){
   Invoke-Expression $fn.Extent.Text
 }
 function Log([string]$Text){}
+function Is-ChatGptUrl([string]$Url){ return ($Url -match '^https://chatgpt\.com/') }
 function Test-IsMainAnswerExcluded([string]$Raw,[string]$EventId=''){return $false}
 function Current-Theme { return [pscustomobject]@{Back='#FFFFFF';Text='#000000'} }
 function Set-MainSummaryHtml {}
