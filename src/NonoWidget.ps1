@@ -361,8 +361,8 @@ function Trace([string]$Text) {
     try { Add-Content -Path $StartupTrace -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss.fff'), $Text) -Encoding UTF8 } catch {}
 }
 
-Trace 'START 1.4.45'
-$script:AppVersion='1.4.45'
+Trace 'START 1.4.46'
+$script:AppVersion='1.4.46'
 $script:BriefingSummaryPartLimit=5
 
 function Default-Settings {
@@ -1802,11 +1802,9 @@ function Start-HistoryRecovery {
                 $script:WebView2AuthRequired=$false
                 Log ('history recovery start repaired connected flag from target URL: ' + $current)
             }
-            # Keep the live observer installed during recovery. Recovery may scroll
-            # old DOM into view, so WebMessageReceived suppresses those payloads
-            # while HistoryRecoveryStarted is true. This prevents a failed/stuck
-            # recovery from killing all future live captures.
-            Log 'history recovery keeps live observer active; recovery payloads are gated'
+            # Keep the live observer installed during recovery. Auto payloads remain
+            # eligible for briefing history persistence while notifications stay off.
+            Log 'history recovery keeps live observer active; briefing persistence remains enabled'
         }
     } catch {}
 
@@ -2655,7 +2653,7 @@ function Test-NonoTrayNotificationState {
     return (-not $mainVisible)
 }
 
-function Accept-NonoRaw([string]$Raw,[string]$SourceUrl,[bool]$AllowNotify=$true,[string]$Source='WebView2',[object[]]$Summary=$null,[bool]$PersistSettings=$true,[string]$MessageId='',[string]$ConversationId='',[string]$MessageTimestamp='',[string]$ReceivedAt='') {
+function Accept-NonoRaw([string]$Raw,[string]$SourceUrl,[bool]$AllowNotify=$true,[string]$Source='WebView2',[object[]]$Summary=$null,[bool]$PersistSettings=$true,[string]$MessageId='',[string]$ConversationId='',[string]$MessageTimestamp='',[string]$ReceivedAt='',[bool]$PersistBriefing=$false) {
     if([string]::IsNullOrWhiteSpace($Raw)){ return }
     $newRaw = [string]$Raw
     $eventKey=Get-NonoEventKey $newRaw $MessageId $ConversationId $MessageTimestamp
@@ -2707,7 +2705,12 @@ function Accept-NonoRaw([string]$Raw,[string]$SourceUrl,[bool]$AllowNotify=$true
         try { Set-Content -Path $WebView2LatestPath -Value $newRaw -Encoding UTF8 } catch {}
 
         $savedHistoryPath=''
-        if($AllowNotify){
+        $shouldSaveHistory=$AllowNotify
+        if(-not $shouldSaveHistory -and $PersistBriefing -and (Test-NonoBriefingContent $newRaw $script:MainSummaryLines)){
+            $shouldSaveHistory=$true
+            Log ('regular briefing persistence independent of notification state source=' + $Source)
+        }
+        if($shouldSaveHistory){
             $captureClock=[object](Get-Date)
             if(-not [string]::IsNullOrWhiteSpace([string]$ReceivedAt)){$captureClock=[string]$ReceivedAt}
             $savedHistoryPath=[string](Save-HistoryEntry $newRaw $script:MainSummaryLines $Source $SourceUrl $captureClock $MessageId $ConversationId $MessageTimestamp)
@@ -2785,7 +2788,7 @@ function Install-WebViewObserver {
     }
 }
 
-function Read-WebViewLatest([bool]$AllowNotify=$false,[int]$TimeoutMs=15000) {
+function Read-WebViewLatest([bool]$AllowNotify=$false,[int]$TimeoutMs=15000,[bool]$PersistBriefing=$false) {
     try {
         if(-not $script:WebView2Ready -or $null -eq $script:WebView.CoreWebView2){ return $false }
         $task = $script:WebView.CoreWebView2.ExecuteScriptAsync((Get-WebViewExtractScript))
@@ -2802,7 +2805,7 @@ function Read-WebViewLatest([bool]$AllowNotify=$false,[int]$TimeoutMs=15000) {
 
         $u=''
         try { $u=[string]$script:WebView.Source.AbsoluteUri } catch {}
-        Accept-NonoRaw $text $u $AllowNotify 'WebView2-manual' $summary $true ([string]$payload.messageId) ([string]$payload.conversationId) ([string]$payload.messageTimestamp) ((Get-Date).ToString('o'))
+        Accept-NonoRaw $text $u $AllowNotify 'WebView2-manual' $summary $true ([string]$payload.messageId) ([string]$payload.conversationId) ([string]$payload.messageTimestamp) ((Get-Date).ToString('o')) $PersistBriefing
         return $true
     } catch {
         Log ("WebView2 manual read failed: " + $_.Exception.ToString())
@@ -2846,7 +2849,7 @@ function Start-WebViewBaselineRetry {
             }
 
             $script:WebViewBaselineAttempts++
-            $got=Read-WebViewLatest $false
+            $got=Read-WebViewLatest $false 15000 $true
 
             if($got){
                 $script:WebView2BaselineReady=$true
@@ -2867,7 +2870,7 @@ function Start-WebViewBaselineRetry {
 
     # Also make one immediate attempt, then let the timer handle delayed DOM.
     try {
-        if(-not $script:HistoryRecoveryStarted -and (Read-WebViewLatest $false)){
+        if(-not $script:HistoryRecoveryStarted -and (Read-WebViewLatest $false 15000 $true)){
             $script:WebView2BaselineReady=$true
             Set-Unread $false
             Log 'WebView2 baseline captured immediately'
@@ -3087,16 +3090,11 @@ function Initialize-WebView2Bridge([bool]$ShowWindow=$false) {
                     $script:WebViewLastObserverAt=Get-Date
                     $script:WebViewObserverHeartbeatAt=Get-Date
 
-                    if($script:HistoryRecoveryStarted){
-                        Log ('WebView2 auto payload suppressed during history recovery length=' + ([string]$msg.text).Length)
-                        return
-                    }
-
-                    $allow=$script:WebView2BaselineReady
+                    $allow=($script:WebView2BaselineReady -and -not $script:HistoryRecoveryStarted)
                     $summary=@()
                     try { $summary=@($msg.summary) } catch {}
-                    Log ("WebView2 auto payload summaryCount=" + $summary.Count + " textLength=" + ([string]$msg.text).Length)
-                    Accept-NonoRaw ([string]$msg.text) ([string]$msg.url) $allow 'WebView2-auto' $summary $true ([string]$msg.messageId) ([string]$msg.conversationId) ([string]$msg.messageTimestamp) ([string]$msg.at)
+                    Log ("WebView2 auto payload summaryCount=" + $summary.Count + " textLength=" + ([string]$msg.text).Length + " recovery=" + $script:HistoryRecoveryStarted + " baseline=" + $script:WebView2BaselineReady + " messageId=" + [string]$msg.messageId + " url=" + [string]$msg.url)
+                    Accept-NonoRaw ([string]$msg.text) ([string]$msg.url) $allow 'WebView2-auto' $summary $true ([string]$msg.messageId) ([string]$msg.conversationId) ([string]$msg.messageTimestamp) ([string]$msg.at) $true
                     if(-not $script:WebView2BaselineReady){
                         $script:WebView2BaselineReady=$true
                         Set-Unread $false
@@ -5476,7 +5474,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
     $historyRecoveryResultTimer.Add_Tick({
         try{
             $historyRecoveryResultTimer.Stop()
-            if(-$dlg.IsDisposed){
+            if(-not $dlg.IsDisposed){
                 $recover.Text='누락 복구'
                 & $loadRows
             }
@@ -5512,7 +5510,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
             $script:HistoryRecoveryProgressCallback={
                 param($seen,$target,$assistantCount,$scrolls,$newCount,$stage,$domCount=0,$candidateCount=0,$itemCount=0,$selectorCount=0,$articleCount=0,$turnCount=0,$pageUrl='')
                 try{
-                    if(-$dlg.IsDisposed){
+                    if(-not $dlg.IsDisposed){
                         $recover.Text='복구 취소'
                         $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
                         $count.Text=('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
@@ -5523,7 +5521,7 @@ function Show-HistoryBoard([string]$SelectPath='') {
             $script:HistoryRecoveryCompletionCallback={
                 param($reason,$seen,$target,$newCount)
                 try{
-                    if(-$dlg.IsDisposed){
+                    if(-not $dlg.IsDisposed){
                         $recover.Enabled=$true
                         & $loadRows
                         if($reason -eq 'user-cancel'){$recover.Text=('취소 · 신규 '+$newCount+'개')}
@@ -8973,7 +8971,7 @@ function Show-Settings {
     $RecoveryResultTimer.Add_Tick({
         try{
             $RecoveryResultTimer.Stop()
-            if(-$dlg.IsDisposed){$RecoveryNow.Text='지금 복구 실행'}
+            if(-not $dlg.IsDisposed){$RecoveryNow.Text='지금 복구 실행'}
         }catch{}
     })
 
@@ -8999,7 +8997,7 @@ function Show-Settings {
             $script:HistoryRecoveryProgressCallback={
                 param($seen,$target,$assistantCount,$scrolls,$newCount,$stage,$domCount=0,$candidateCount=0,$itemCount=0,$selectorCount=0,$articleCount=0,$turnCount=0,$pageUrl='')
                 try{
-                    if(-$dlg.IsDisposed){
+                    if(-not $dlg.IsDisposed){
                         $RecoveryNow.Text='복구 취소'
                         $suffix=if([string]::IsNullOrWhiteSpace([string]$stage)){''}else{' · '+[string]$stage}
                         Set-HistoryRecoveryStatus ('DOM '+$domCount+' · 후보 '+$candidateCount+' · 확인 '+$seen+'/'+$target+' · 신규 '+$newCount+$suffix)
@@ -9010,7 +9008,7 @@ function Show-Settings {
             $script:HistoryRecoveryCompletionCallback={
                 param($reason,$seen,$target,$newCount)
                 try{
-                    if(-$dlg.IsDisposed){
+                    if(-not $dlg.IsDisposed){
                         if($reason -eq 'user-cancel'){$RecoveryNow.Text=('취소 · 신규 '+$newCount+'개')}
                         elseif($reason -eq 'target-reached' -or $reason -eq 'confirmed-history-end'){$RecoveryNow.Text=('완료 · 추가 '+$newCount+'개')}
                         else{$RecoveryNow.Text='복구 종료'}

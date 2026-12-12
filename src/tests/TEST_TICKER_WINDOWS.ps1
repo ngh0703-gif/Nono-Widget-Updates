@@ -14,7 +14,7 @@ $needed=@(
   'Get-HistoryRecoveryTargetCount','Test-NonoSystemShutdownClose',
   'Get-TickerBriefingRecords','Select-TickerBriefingWindow','Get-BriefingTickerItems','Get-TickerPoolManageRows',
   'Get-TickerSpeedValues','Get-NextTickerIndex','Set-CurrentTickerIndex','Fill-HistoryBoardGrid',
-  'Get-NonoHash','Get-NonoEventKey','Test-AndRememberNonoEvent','Test-HistoryMatch','Save-HistoryEntry',
+  'Get-NonoHash','Get-NonoEventKey','Test-AndRememberNonoEvent','Test-HistoryMatch','Save-HistoryEntry','Accept-NonoRaw',
   'Test-AlertKeywordMatch','Set-HistoryTickerExcludedParts','Set-HistoryTickerWholeExcluded','Set-HistoryMainExcluded','Get-LatestActiveBriefingRecord'
 )
 $functions=$ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$true)
@@ -24,6 +24,12 @@ foreach($name in $needed){
   Invoke-Expression $fn.Extent.Text
 }
 function Log([string]$Text){}
+function Test-IsMainAnswerExcluded([string]$Raw,[string]$EventId=''){return $false}
+function Current-Theme { return [pscustomobject]@{Back='#FFFFFF';Text='#000000'} }
+function Set-MainSummaryHtml {}
+function Save-Settings {}
+function Set-Unread([bool]$Value) {}
+function Refresh-TickersAfterLiveBriefing {}
 
 # This calls the production splitter extracted from NonoWidget.ps1.  Keep the
 # explicit marker list identical to the WebView2 JavaScript marker contract.
@@ -82,7 +88,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.45 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.46 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -119,7 +125,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.45'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.46'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -159,7 +165,7 @@ if($sourceText -notmatch 'System\.Drawing\.Size\(320,150\)' -or $sourceText -not
 if($sourceText -notmatch '\$close=New-Object System\.Windows\.Forms\.Label' -or $sourceText -notmatch 'ContentAlignment\]::MiddleCenter'){throw 'Messenger centered close-label contract missing'}
 if($sourceText -notmatch 'MessengerPopupX=\[int\]\$script:S\.MessengerPopupX' -or $sourceText -notmatch 'MessengerPopupHeight=\[int\]\$script:S\.MessengerPopupHeight'){throw 'Messenger settings persistence contract missing'}
 if($sourceText -notmatch '\$popup\.Add_Move' -or $sourceText -notmatch '\$popup\.Add_ResizeEnd'){throw 'Messenger live geometry persistence contract missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.45'''){throw 'v1.4.45 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.46'''){throw 'v1.4.46 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}
@@ -200,7 +206,10 @@ if($sourceText -notmatch "Stop-HistoryRecovery 'connection-lost'"){throw 'Recove
 if($sourceText -notmatch 'HistoryRecoveryPendingTask'){throw 'Recovery async pending-task state missing'}
 if($sourceText -notmatch 'function Sync-HistoryRecoveryConnectionFromCurrentPage' -or $sourceText -notmatch 'history recovery repaired connected flag from current target URL'){throw 'Recovery stale connection-flag repair missing'}
 if($sourceText -notmatch 'function Invoke-HistoryRecoveryPump' -or $sourceText -notmatch 'history recovery immediate pump failed' -or $sourceText -notmatch 'history recovery main-timer pump failed'){throw 'Recovery pump fallback contract missing'}
-if($sourceText -match '__NONO_WV2_OBSERVER_V033__\)\{window\.__NONO_WV2_OBSERVER_V033__\.disconnect' -or $sourceText -notmatch 'WebView2 auto payload suppressed during history recovery'){throw 'Recovery must not disconnect live observer'}
+if($sourceText -match '__NONO_WV2_OBSERVER_V033__\)\{window\.__NONO_WV2_OBSERVER_V033__\.disconnect' -or $sourceText -match 'WebView2 auto payload suppressed during history recovery'){throw 'Recovery must keep live briefing payloads eligible for persistence'}
+if($sourceText -notmatch '\$allow=\(\$script:WebView2BaselineReady -and -not \$script:HistoryRecoveryStarted\)' -or $sourceText -notmatch '\[bool\]\$PersistBriefing=\$false' -or $sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Briefing persistence must not depend on notification/recovery state'}
+if($sourceText -notmatch 'Read-WebViewLatest \$false 15000 \$true'){throw 'Startup baseline read must persist an existing regular briefing'}
+if($sourceText -match 'if\(-\$dlg\.IsDisposed\)' -or $sourceText -notmatch 'if\(-not \$dlg\.IsDisposed\)'){throw 'History recovery UI callbacks must update while their form is open'}
 if($sourceText -notmatch 'function Repair-HistoryRecoveryDom' -or $sourceText -notmatch 'HistoryRecoveryNextActionAt' -or $sourceText -notmatch '이전 기록 로딩 대기'){throw 'Recovery DOM repair/settle contract missing'}
 if(-not $sourceText.Contains('DOM 0 · 후보 0 · 확인 0/') -or -not $sourceText.Contains("$" + "count.Text=('DOM '+$" + "domCount+' · 후보 '+$" + "candidateCount+' · 확인 '+$" + "seen+'/'+$" + "target+' · 신규 '+$" + "newCount+$" + "suffix)")){throw 'Recovery visible DOM/candidate diagnostics missing'}
 if($sourceText -notmatch 'data-turn="assistant"' -or $sourceText -notmatch 'conversation-turn-'){throw 'Recovery broadened DOM selector contract missing'}
@@ -359,6 +368,35 @@ if(-not $sourceText.Contains("'읽는 중'")){throw 'Recovery read-stage feedbac
 if(-not $sourceText.Contains("'분석 완료'")){throw 'Recovery analyze-stage feedback missing'}
 if(-not $sourceText.Contains('응답 재시도 ')){throw 'Recovery retry-stage feedback missing'}
 Write-Host 'PASS: recovery stage feedback and bounded DOM contract present'
+
+# A startup baseline and a recovery-time live payload suppress notifications,
+# but each distinct scheduled briefing must still create one history JSON.
+$captureTemp=Join-Path ([IO.Path]::GetTempPath()) ('NonoCaptureTest_'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $captureTemp | Out-Null
+try{
+  $script:HistoryDir=$captureTemp
+  $script:SeenMessageKeys=[System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+  $script:SeenMessageOrder=New-Object 'System.Collections.Generic.Queue[string]'
+  $script:BriefingSummaryPartLimit=5
+  $script:S=[pscustomobject]@{HistoryEnabled=$true;AlertKeywords='';NonoUrl='https://chatgpt.com/c/nono-test'}
+  $cases=@(
+    @{id='nono-20261212-1500';stamp='2026-12-12T06:00:00Z';received='2026-12-12T06:00:04Z';raw="⚽ 15시 스포츠 소식`n📈 15시 시장 동향`n🎮 15시 게임 소식`n📰 15시 국내 소식`n🐶 15시 생활 소식`n`n[정기브리핑]"},
+    @{id='nono-20261212-1630';stamp='2026-12-12T07:30:00Z';received='2026-12-12T07:30:04Z';raw="🌧 월요일 강원 북부 동해안 눈 2~7cm 예보 | 기상청`n🎮 검은사막 칼페온 연회 치지직 1시간 드롭스 | 펄어비스`n🎞 어벤져스: 둠스데이 한국 특별 예고편 공개 | 마블 코리아`n💼 커피 심부름·팩스...2010년대 직장인 짤 모음 | 디시 실베`n🥖 올리브를 얼마나 넣었길래, 치아바타 한 장에 댓글 화글 | 와글넷·루리웹`n`n[정기브리핑]"}
+  )
+  foreach($case in $cases){
+    $summary=@($case.raw -split "`n" | Where-Object {$_ -match '^\S'})
+    Accept-NonoRaw $case.raw 'https://chatgpt.com/c/nono-test' $false 'WebView2-auto' $summary $false $case.id '/c/nono-test' $case.stamp $case.received $true
+  }
+  $saved=@(Get-ChildItem $captureTemp -Filter '*.json' -File)
+  if($saved.Count -ne 2){throw "Baseline/recovery briefing capture expected two JSON files for 15:00 and 16:30, got $($saved.Count)"}
+  $savedIds=@($saved | ForEach-Object {[string](Get-Content $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).messageId})
+  if($savedIds -notcontains 'nono-20261212-1500' -or $savedIds -notcontains 'nono-20261212-1630'){throw '15:00 and 16:30 fixture identities were not both persisted'}
+  $first=$cases[0]
+  $summary=@($first.raw -split "`n" | Where-Object {$_ -match '^\S'})
+  Accept-NonoRaw $first.raw 'https://chatgpt.com/c/nono-test' $false 'WebView2-auto' $summary $false $first.id '/c/nono-test' $first.stamp $first.received $true
+  if(@(Get-ChildItem $captureTemp -Filter '*.json' -File).Count -ne 2){throw 'Repeated briefing post created a duplicate history JSON'}
+  Write-Host 'PASS: 15:00 and 16:30 observer fixtures persist during baseline/recovery without notification and dedupe by message ID'
+} finally {Remove-Item $captureTemp -Recurse -Force -ErrorAction SilentlyContinue}
 
 # History timestamp regression: a local DateTime must not receive another
 # timezone conversion, and messageTimestamp is authoritative over bad capturedAt.
@@ -526,7 +564,7 @@ foreach($legacy in @('function Get-MiniTickerPixelSpeed','function Draw-MiniTick
   if($sourceText.Contains($legacy)){throw "Legacy native ticker engine remains: $legacy"}
 }
 
-# v1.4.45 replaces every Shell_TrayWnd child/owner path with one independent
+# v1.4.46 replaces every Shell_TrayWnd child/owner path with one independent
 # no-activate top-level window and one authoritative state machine.
 if($sourceText -notmatch "TrayTickerMode\s*=\s*'AutoDock'"){throw 'AutoDock mode missing'}
 if($sourceText -notmatch 'function Set-TickerMiniState'){throw 'Mini ticker state machine missing'}
@@ -563,7 +601,7 @@ if($sourceText -notmatch 'function Refresh-TickersAfterLiveBriefing'){throw 'Liv
 if($sourceText -notmatch '\$savedHistoryPath=\[string\]\(Save-HistoryEntry'){throw 'Live briefing save path is not captured for immediate ticker refresh'}
 if($sourceText -notmatch 'Test-NonoBriefingContent \$newRaw \$script:MainSummaryLines'){throw 'Live ticker refresh is not restricted to real briefings'}
 if($sourceText -notmatch 'live briefing ticker pool refreshed'){throw 'Live ticker refresh diagnostic missing'}
-if($sourceText -notmatch "Trace 'START 1\.4\.45'"){throw 'v1.2 runtime trace marker missing'}
+if($sourceText -notmatch "Trace 'START 1\.4\.46'"){throw 'v1.2 runtime trace marker missing'}
 if($sourceText -notmatch 'id="track"'){throw 'Continuous ticker track host missing'}
 if($sourceText -notmatch 'targetBuffer=16'){throw 'Continuous ticker buffer missing'}
 if($sourceText -notmatch "node\.className='trackItem'"){throw 'Continuous ticker track item missing'}
@@ -586,7 +624,7 @@ if($sourceText -notmatch 'Clear-TickerPlaybackState' -or $sourceText -notmatch '
 if($sourceText -notmatch 'DataGridViewCheckBoxColumn'){throw 'Ticker-candidate checkbox UI missing'}
 if($sourceText -notmatch '상태판 숨김'){throw 'Main status-board hide action missing'}
 if($sourceText -notmatch 'function Invoke-NonoUpdateCheck'){throw 'One-click updater framework missing'}
-if($sourceText -notmatch '\$script:AppVersion=''1\.4\.45'''){throw 'v1.4.45 app version marker missing'}
+if($sourceText -notmatch '\$script:AppVersion=''1\.4\.46'''){throw 'v1.4.46 app version marker missing'}
 $hideMiniFn=[regex]::Match($sourceText,'function Hide-TickerMiniWindow.*?function Hide-ToTray',[Text.RegularExpressions.RegexOptions]::Singleline)
 if(-not $hideMiniFn.Success -or $hideMiniFn.Value -notmatch "Set-TickerMiniState 'Hidden'" -or $hideMiniFn.Value -notmatch '\$script:TickerMiniForm\.Hide\(\)'){throw 'Main restore must use the plain top-level Hidden lifecycle'}
 if($hideMiniFn.Value -match 'DetachChildFromTaskbar|SetParent'){throw 'Hide lifecycle still reparents the mini ticker'}

@@ -244,15 +244,27 @@ class TickerContractTests(unittest.TestCase):
         self.assertNotIn("$pieces.Count -ge 4 -and $marked -ge 4", SOURCE)
         self.assertNotIn("$pieces.Count -ge 3 -and $marked -ge 3", SOURCE)
 
-    def test_recovery_never_disconnects_live_observer(self):
+    def test_recovery_keeps_live_briefing_capture_separate_from_notifications(self):
         start = re.search(r"function Start-HistoryRecovery.*?function Get-WebViewExtractScript", SOURCE, re.S)
         self.assertIsNotNone(start)
         body = start.group(0)
         self.assertNotIn("__NONO_WV2_OBSERVER_V033__.disconnect", body)
-        self.assertIn("history recovery keeps live observer active; recovery payloads are gated", body)
-        self.assertIn("WebView2 auto payload suppressed during history recovery", SOURCE)
-        self.assertIn("-and -not $script:HistoryRecoveryStarted", SOURCE)
+        self.assertIn("history recovery keeps live observer active; briefing persistence remains enabled", body)
+        self.assertNotIn("WebView2 auto payload suppressed during history recovery", SOURCE)
+        self.assertIn("$allow=($script:WebView2BaselineReady -and -not $script:HistoryRecoveryStarted)", SOURCE)
+        accept = re.search(r"function Accept-NonoRaw.*?function Stop-WebViewObserverInstallTimer", SOURCE, re.S)
+        self.assertIsNotNone(accept)
+        self.assertIn("[bool]$PersistBriefing=$false", accept.group(0))
+        self.assertIn("if(-not $shouldSaveHistory -and $PersistBriefing -and (Test-NonoBriefingContent $newRaw $script:MainSummaryLines))", accept.group(0))
+        self.assertIn("Read-WebViewLatest $false 15000 $true", SOURCE)
         self.assertIn("history recovery stop reasserted live observer", SOURCE)
+
+    def test_history_recovery_callbacks_update_while_dialog_is_open(self):
+        self.assertNotIn("if(-$dlg.IsDisposed)", SOURCE)
+        self.assertIn("if(-not $dlg.IsDisposed)", SOURCE)
+        self.assertIn("15:00 and 16:30 observer fixtures", WINDOWS_TEST)
+        self.assertIn("nono-20261212-1500", WINDOWS_TEST)
+        self.assertIn("nono-20261212-1630", WINDOWS_TEST)
 
     def test_recovery_has_immediate_and_main_timer_pump_fallback(self):
         self.assertIn("function Invoke-HistoryRecoveryPump", SOURCE)
@@ -614,7 +626,7 @@ class TickerContractTests(unittest.TestCase):
 
 
     def test_v2_scroll_uses_one_continuous_track_without_follower_repositioning(self):
-        self.assertIn("Trace 'START 1.4.45'", SOURCE)
+        self.assertIn("Trace 'START 1.4.46'", SOURCE)
         self.assertIn('id="track"', SOURCE)
         self.assertIn("var gap=18,last=null,targetBuffer=16;", SOURCE)
         self.assertIn("node.className='trackItem';", SOURCE)
@@ -889,7 +901,7 @@ class TickerContractTests(unittest.TestCase):
         self.assertIn("$script:CanonicalUpdateManifestUrl", SOURCE)
 
     def test_v12_one_click_updater_framework_present(self):
-        for token in ("$script:AppVersion='1.4.45'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
+        for token in ("$script:AppVersion='1.4.46'", "function Invoke-NonoUpdateCheck", "function Get-NonoUpdateManifestUrl", "NonoUpdater.ps1", "Get-FileHash", "업데이트 확인"):
             self.assertIn(token, SOURCE)
         self.assertNotIn("New-NonoBackup $true", SOURCE)
         self.assertIn("https://raw.githubusercontent.com/ngh0703-gif/Nono-Widget-Updates/main/latest.json", SOURCE)
