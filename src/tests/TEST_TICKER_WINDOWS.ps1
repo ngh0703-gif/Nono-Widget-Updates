@@ -64,7 +64,7 @@ try{
   }
   if(-not (Test-HistoryRecoveryUiContext 'test' $uiTestContext)){throw 'Valid WinForms UI context was rejected'}
   & $script:HistoryRecoveryProgressCallback 2 6 22 0 1 '이전 기록 탐색' 22 22
-  if($uiTestButton.Text -ne '복구 취소' -or $uiTestCount.Text -ne 'DOM 22 · 후보 22 · 확인 2/6 · 신규 1 · 이전 기록 탐색'){throw 'Recovery progress text was not applied to the explicit controls'}
+  if($uiTestButton.Text -ne '복구 취소' -or $uiTestCount.Text -ne 'DOM 22 · 후보 22 · 확인 2/6 · 신규 1 · 이전 기록 탐색'){throw ('Recovery progress text mismatch button='+$uiTestButton.Text+' count='+$uiTestCount.Text+' context='+ (Get-HistoryRecoveryUiObjectType $script:HistoryRecoveryUiContext)+' log='+($script:WindowsTestLog -join ' | '))}
   & $script:HistoryRecoveryCompletionCallback 'target-reached' 6 6 1
   if($uiTestButton.Text -ne '완료 · 추가 1개' -or $uiTestCount.Text -ne '복구 완료 · 확인 6/6 · 신규 1'){throw 'Recovery completion state was not applied'}
   if(-not $uiTestButton.Enabled -or -not $uiTestTimer.Enabled -or $script:HistoryRecoveryLoadRowsCalls -ne 1){throw 'Completion did not enable the button, start the result timer, and refresh rows'}
